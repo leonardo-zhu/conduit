@@ -11,8 +11,16 @@
 
 export type StreamKind = 'responses' | 'chat' | 'anthropic'
 
+export interface TokenUsage {
+  /** 全部输入，包含命中缓存的部分 */
+  input: number
+  output: number
+  /** 输入里命中服务商缓存的部分；服务商没返回时不填，和“命中 0”区分开 */
+  cached?: number
+}
+
 export interface StreamOutcome {
-  usage?: { input: number; output: number }
+  usage?: TokenUsage
   firstTokenAt?: number
   outputChars: number
   /** 调用方中途断开 */
@@ -69,14 +77,16 @@ class UsageTap {
     switch (event.type) {
       case 'message_start': {
         const usage = (event.message as Json | undefined)?.usage as Json | undefined
-        if (usage) this.outcome.usage = { input: anthropicInputTokens(usage), output: Number(usage.output_tokens ?? 0) }
+        if (usage) this.outcome.usage = readUsage('anthropic', usage)
         break
       }
       case 'message_delta': {
         const usage = event.usage as Json | undefined
         if (usage) {
-          const input = usage.input_tokens === undefined ? (this.outcome.usage?.input ?? 0) : anthropicInputTokens(usage)
-          this.outcome.usage = { input, output: Number(usage.output_tokens ?? 0) }
+          const latest = readUsage('anthropic', usage)
+          // 多数时候只带累计输出，输入和缓存沿用 message_start 的
+          this.outcome.usage =
+            usage.input_tokens === undefined ? { input: 0, ...this.outcome.usage, output: latest.output } : latest
         }
         break
       }
@@ -105,7 +115,7 @@ class UsageTap {
       case 'response.failed': {
         const response = event.response as Json | undefined
         const usage = response?.usage as Json | undefined
-        if (usage) this.outcome.usage = { input: Number(usage.input_tokens ?? 0), output: Number(usage.output_tokens ?? 0) }
+        if (usage) this.outcome.usage = readUsage('responses', usage)
         if (event.type === 'response.failed') {
           const error = response?.error as Json | undefined
           this.outcome.error = `服务商返回 response.failed：${String(error?.message ?? '')}`
@@ -120,7 +130,7 @@ class UsageTap {
 
   private chatChunk(chunk: Json) {
     const usage = chunk.usage as Json | undefined
-    if (usage) this.outcome.usage = { input: Number(usage.prompt_tokens ?? 0), output: Number(usage.completion_tokens ?? 0) }
+    if (usage) this.outcome.usage = readUsage('chat', usage)
     if (chunk.error) {
       const error = chunk.error as Json
       this.outcome.error = `服务商流内错误：${String(error.message ?? '')}`
@@ -134,13 +144,35 @@ class UsageTap {
   }
 }
 
-/** Anthropic 的 input_tokens 不含缓存部分，缓存命中和写入也计入输入 */
-export function anthropicInputTokens(usage: Json): number {
-  return (
-    Number(usage.input_tokens ?? 0) +
-    Number(usage.cache_creation_input_tokens ?? 0) +
-    Number(usage.cache_read_input_tokens ?? 0)
-  )
+/** 从服务商返回的 usage 里读出 token 数，流式和非流式共用 */
+export function readUsage(kind: StreamKind, usage: Json): TokenUsage {
+  if (kind === 'anthropic') {
+    // Anthropic 的 input_tokens 不含缓存部分，缓存命中和写入也计入输入
+    return {
+      input:
+        Number(usage.input_tokens ?? 0) +
+        Number(usage.cache_creation_input_tokens ?? 0) +
+        Number(usage.cache_read_input_tokens ?? 0),
+      output: Number(usage.output_tokens ?? 0),
+      cached: optionalNumber(usage.cache_read_input_tokens),
+    }
+  }
+  if (kind === 'responses') {
+    return {
+      input: Number(usage.input_tokens ?? 0),
+      output: Number(usage.output_tokens ?? 0),
+      cached: optionalNumber((usage.input_tokens_details as Json | undefined)?.cached_tokens),
+    }
+  }
+  return {
+    input: Number(usage.prompt_tokens ?? 0),
+    output: Number(usage.completion_tokens ?? 0),
+    cached: optionalNumber((usage.prompt_tokens_details as Json | undefined)?.cached_tokens),
+  }
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined
 }
 
 /** 流里的错误事件：Responses 和 Anthropic 用 error 事件，Chat 用带 error 的 data 行 */

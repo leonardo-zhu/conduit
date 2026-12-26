@@ -25,6 +25,8 @@ export interface UsageEntry {
   error: string
   inputTokens: number
   outputTokens: number
+  /** 输入里命中服务商缓存的部分，服务商没返回时不填 */
+  cachedTokens?: number
   estimated: boolean
   firstTokenMs: number
   durationMs: number
@@ -40,8 +42,8 @@ export function recordUsage(input: UsageEntry) {
       .prepare(
         `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
            upstream_model, input_tokens, output_tokens, is_stream, status_code, error, first_token_ms, duration_ms,
-           estimated, ip, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           estimated, ip, created_at, cached_tokens)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         entry.requestId,
@@ -62,7 +64,8 @@ export function recordUsage(input: UsageEntry) {
         entry.durationMs,
         entry.estimated ? 1 : 0,
         entry.ip,
-        now
+        now,
+        entry.cachedTokens ?? null
       )
     db()
       .prepare('UPDATE tokens SET used = used + ?, last_used_at = ? WHERE id = ?')

@@ -23,7 +23,7 @@ import { parseJsonArray } from '../db'
 import { authenticate, checkQuota, resolveAlias, type GatewayAuth, type RouteTarget } from './context'
 import { errorResponse, GatewayError } from './errors'
 import { recordUsage, estimateTokens } from './record'
-import { anthropicInputTokens, relayStream, type StreamKind } from './stream'
+import { readUsage, relayStream, type StreamKind, type TokenUsage } from './stream'
 import {
   chatToResponses,
   createChatToResponsesStream,
@@ -124,7 +124,7 @@ export async function handleGateway(req: NextRequest, endpoint: Endpoint): Promi
   const record = (fields: {
     statusCode: number
     error: string
-    usage?: { input: number; output: number }
+    usage?: TokenUsage
     estimate?: { inputChars: number; outputChars: number }
     firstTokenAt?: number
   }) => {
@@ -139,6 +139,7 @@ export async function handleGateway(req: NextRequest, endpoint: Endpoint): Promi
       error: fields.error,
       inputTokens: fields.usage?.input ?? (estimated ? estimateTokens(fields.estimate!.inputChars) : 0),
       outputTokens: fields.usage?.output ?? (estimated ? estimateTokens(fields.estimate!.outputChars) : 0),
+      cachedTokens: fields.usage?.cached,
       estimated,
       firstTokenMs: fields.firstTokenAt ? fields.firstTokenAt - started : 0,
       durationMs: Date.now() - started,
@@ -262,13 +263,7 @@ export async function handleGateway(req: NextRequest, endpoint: Endpoint): Promi
     }
     const output = upstreamReq.convert ? chatToResponses()(json) : json
     const usage = output.usage as Body | undefined
-    const tokens = !usage
-      ? undefined
-      : endpoint === 'messages'
-        ? { input: anthropicInputTokens(usage), output: Number(usage.output_tokens ?? 0) }
-        : endpoint === 'responses'
-          ? { input: Number(usage.input_tokens ?? 0), output: Number(usage.output_tokens ?? 0) }
-          : { input: Number(usage.prompt_tokens ?? 0), output: Number(usage.completion_tokens ?? 0) }
+    const tokens = usage && readUsage(endpoint === 'messages' ? 'anthropic' : endpoint, usage)
     record({
       statusCode: 200,
       error: '',

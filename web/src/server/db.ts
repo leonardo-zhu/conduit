@@ -153,6 +153,8 @@ const MIGRATIONS = [
   );
   CREATE INDEX config_changes_at ON config_changes(at);
   CREATE INDEX config_changes_subject ON config_changes(subject_type, subject_id, at);`,
+  // 输入里命中服务商缓存的 token 数（已包含在 input_tokens 里）。NULL 表示不知道：服务商没返回，或加这一列之前的记录
+  `ALTER TABLE usage_logs ADD COLUMN cached_tokens INTEGER;`,
 ]
 
 function open(): DatabaseSync {
