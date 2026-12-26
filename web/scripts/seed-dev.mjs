@@ -107,8 +107,8 @@ const aliasTarget = {
 }
 const insert = db.prepare(
   `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
-     upstream_model, input_tokens, output_tokens, is_stream, status_code, error, first_token_ms, duration_ms, created_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     upstream_model, input_tokens, output_tokens, is_stream, status_code, error, first_token_ms, duration_ms, created_at, cached_tokens)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 )
 const used = new Map()
 db.exec('BEGIN')
@@ -124,7 +124,9 @@ for (let i = 0; i < 420; i++) {
     t.user_id, t.app_name, t.id, t.name, alias, upstream.id, upstream.name, model,
     input, output, rand() < 0.85 ? 1 : 0, failed ? 502 : 200, failed ? 'upstream error: status code 502' : '',
     failed ? 0 : Math.floor(300 + rand() * 1500), Math.floor((failed ? 1 : 2) + rand() * 25) * 1000,
-    now - 7 * DAY + Math.floor(rand() * 7 * DAY)
+    now - 7 * DAY + Math.floor(rand() * 7 * DAY),
+    // 失败的请求和少数服务商不返回缓存数
+    failed || upstream.id === nous.id ? null : Math.floor(input * rand() * 0.9)
   )
   if (!failed) {
     const u = used.get(t.id) ?? { app: t.user_id, tokens: 0, requests: 0 }
