@@ -4,7 +4,7 @@
  * 以及 /anthropic/v1/messages（Anthropic Messages，usage 为 输入 20 + 缓存 3 / 输出 9）。
  * 按请求里的 model 决定行为：
  *
- *   normal   正常回答，内容带 <think> 推理标签；usage 固定为 输入 10 / 输出 5（Responses 为 11 / 7）
+ *   normal   正常回答，内容带 <think> 推理标签；usage 固定为 输入 10（缓存命中 4）/ 输出 5（Responses 为 11（6）/ 7）
  *   tool     返回一个 function call
  *   nousage  流式时不返回 usage
  *   slow     流式慢慢吐 50 个片段（每 100ms 一个），用来测调用方中途断开
@@ -42,7 +42,7 @@ async function chat(req, res, body) {
   }
   const id = 'chatcmpl-mock1'
   const base = { id, object: 'chat.completion.chunk', created: 1700000000, model }
-  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
+  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, prompt_tokens_details: { cached_tokens: 4 } }
 
   if (!body.stream) {
     const message =
@@ -86,7 +86,7 @@ async function chat(req, res, body) {
 }
 
 function responses(req, res, body) {
-  const usage = { input_tokens: 11, output_tokens: 7, total_tokens: 18 }
+  const usage = { input_tokens: 11, output_tokens: 7, total_tokens: 18, input_tokens_details: { cached_tokens: 6 } }
   const message = { id: 'msg_1', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: '原生回答', annotations: [] }] }
   const response = { id: 'resp_native1', object: 'response', created_at: 1700000000, model: body.model, status: 'completed', output: [message], usage }
   if (!body.stream) {

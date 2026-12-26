@@ -240,6 +240,7 @@ export function chatToResponses(): Transform {
               input_tokens: usage.prompt_tokens ?? 0,
               output_tokens: usage.completion_tokens ?? 0,
               total_tokens: usage.total_tokens ?? 0,
+              ...cachedDetails(usage),
             },
           }
         : {}),
@@ -426,6 +427,7 @@ export function createChatToResponsesStream(): TransformStream<Uint8Array, Uint8
           input_tokens: latestUsage.prompt_tokens ?? 0,
           output_tokens: latestUsage.completion_tokens ?? 0,
           total_tokens: latestUsage.total_tokens ?? 0,
+          ...cachedDetails(latestUsage),
         }
       : undefined
     out += emit('response.completed', {
@@ -473,6 +475,12 @@ export function createChatToResponsesStream(): TransformStream<Uint8Array, Uint8
       if (out) controller.enqueue(encoder.encode(out))
     },
   })
+}
+
+/** Chat 的缓存命中数换成 Responses 的字段；上游没返回就不带 */
+function cachedDetails(usage: Body): Body {
+  const cached = (usage.prompt_tokens_details as Body | undefined)?.cached_tokens
+  return typeof cached === 'number' ? { input_tokens_details: { cached_tokens: cached } } : {}
 }
 
 // ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ interface UsageRow {
   upstream_model: string
   input_tokens: number
   output_tokens: number
+  cached_tokens: number | null
   is_stream: number
   status_code: number
   error: string
@@ -69,6 +70,8 @@ function toLog(row: UsageRow, appNames: Map<number, string>) {
       upstream_model_name: row.upstream_model,
       estimated: Boolean(row.estimated),
       status_code: row.status_code,
+      // 不知道时不带这个字段，界面上不显示
+      ...(row.cached_tokens !== null && { cache_tokens: row.cached_tokens }),
     }),
     request_id: row.request_id,
     upstream_request_id: '',

@@ -179,7 +179,7 @@ check('响应头带回 X-Request-Id', res.headers.get('x-request-id') === 'smoke
 const text = json.output?.find((o) => o.type === 'message')?.content?.[0]?.text
 check('非流式转成 Responses，<think> 拆成 reasoning', text === '你好，世界' && json.output.some((o) => o.type === 'reasoning'), json)
 let log = lastLog('smoke-gw-req-1')
-check('记账：输入 10 / 输出 5，不是估算', log?.input_tokens === 10 && log.output_tokens === 5 && !log.estimated && log.error === '', log)
+check('记账：输入 10 / 输出 5，不是估算', log?.input_tokens === 10 && log.output_tokens === 5 && log.cached_tokens === 4 && !log.estimated && log.error === '', log)
 
 res = await gw('/v1/responses', key, { model: 'smoke-gw-chat', input: '你好', stream: true }, { 'X-Request-Id': 'smoke-gw-req-2' })
 let events = await readEvents(res)
@@ -193,7 +193,9 @@ check('拆开的 <think> 标签被去掉', streamed === '你好，世界', strea
 check('response.completed 带 usage', events.at(-1).response?.usage?.output_tokens === 5, events.at(-1))
 await sleep(200)
 log = lastLog('smoke-gw-req-2')
-check('流式记账准确：10 / 5，有首字时间', log?.input_tokens === 10 && log.output_tokens === 5 && !log.estimated && log.is_stream === 1, log)
+check('流式记账准确：10 / 5，有首字时间', log?.input_tokens === 10 && log.output_tokens === 5 && log.cached_tokens === 4 && !log.estimated && log.is_stream === 1, log)
+const logged = (await admin('GET', '/api/log?request_id=smoke-gw-req-2')).items[0]
+check('日志接口返回缓存命中数', JSON.parse(logged.other).cache_tokens === 4, logged)
 
 res = await gw('/v1/responses', key, { model: 'smoke-gw-tool', input: '北京天气', stream: true, tools: [{ type: 'function', name: 'get_weather', parameters: {} }] })
 events = await readEvents(res)
@@ -206,7 +208,7 @@ res = await gw('/v1/responses', key, { model: 'smoke-gw-nousage', input: '你好
 events = await readEvents(res)
 await sleep(200)
 log = lastLog('smoke-gw-req-3')
-check('上游没给 usage：completed 不带 usage，记账标估算', !events.at(-1).response.usage && log?.estimated === 1 && log.output_tokens > 0, log)
+check('上游没给 usage：completed 不带 usage，记账标估算', !events.at(-1).response.usage && log?.estimated === 1 && log.output_tokens > 0 && log.cached_tokens === null, log)
 
 // ---------------------------------------------------------------------------
 console.log('\n/v1/responses → 原生 Responses 上游（透传）')
@@ -218,7 +220,7 @@ check('转发到上游的 /responses，去掉 store 和 metadata', upstreamReq.p
 check('原样透传事件', events.map((e) => e.delta ?? '').join('') === '原生回答', events)
 await sleep(200)
 log = lastLog('smoke-gw-req-4')
-check('记账：11 / 7', log?.input_tokens === 11 && log.output_tokens === 7, log)
+check('记账：11 / 7', log?.input_tokens === 11 && log.output_tokens === 7 && log.cached_tokens === 6, log)
 
 // ---------------------------------------------------------------------------
 console.log('\n/v1/chat/completions')
@@ -230,7 +232,7 @@ check('直接转发 Chat 请求并要求 usage', upstreamReq.body.model === 'nor
 check('返回 Chat 的 chunk', events[0]?.object === 'chat.completion.chunk', events[0])
 await sleep(200)
 log = lastLog('smoke-gw-req-5')
-check('记账：10 / 5', log?.input_tokens === 10 && log.output_tokens === 5, log)
+check('记账：10 / 5', log?.input_tokens === 10 && log.output_tokens === 5 && log.cached_tokens === 4, log)
 
 // ---------------------------------------------------------------------------
 console.log('\n/v1/messages（Anthropic，直接转发）')
@@ -253,7 +255,7 @@ check(
 )
 await sleep(200)
 log = lastLog('smoke-gw-req-a1')
-check('记账：输入含缓存 23 / 输出 9', log?.input_tokens === 23 && log.output_tokens === 9, log)
+check('记账：输入含缓存 23 / 输出 9', log?.input_tokens === 23 && log.output_tokens === 9 && log.cached_tokens === 3, log)
 
 res = await anthropic({ model: 'smoke-gw-native', max_tokens: 64, stream: true, messages: [{ role: 'user', content: '你好' }] }, { 'X-Request-Id': 'smoke-gw-req-a2', 'anthropic-version': '2024-01-01' })
 events = await readEvents(res)
@@ -262,7 +264,7 @@ check('流式原样透传 Anthropic 事件', events.filter((e) => e.type === 'co
 check('透传客户端的 anthropic-version', upstreamReq.anthropicVersion === '2024-01-01', upstreamReq)
 await sleep(200)
 log = lastLog('smoke-gw-req-a2')
-check('流式记账：23 / 9', log?.input_tokens === 23 && log.output_tokens === 9, log)
+check('流式记账：23 / 9', log?.input_tokens === 23 && log.output_tokens === 9 && log.cached_tokens === 3, log)
 
 res = await anthropic({ model: 'smoke-gw-chat', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] })
 json = await res.json()

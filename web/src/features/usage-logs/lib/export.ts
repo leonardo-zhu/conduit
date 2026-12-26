@@ -84,7 +84,7 @@ export function getLogCsvRow(
     usage ? t(log.is_stream ? 'Yes' : 'No') : '',
     usage ? String(log.prompt_tokens ?? 0) : '',
     usage ? String(log.completion_tokens ?? 0) : '',
-    usage ? String(other?.cache_tokens ?? 0) : '',
+    usage ? String(other?.cache_tokens ?? '') : '',
     usage ? String(cacheWrite) : '',
     usage ? formatLogQuota(log.quota ?? 0) : '',
     isTimingLogType(log.type) ? `${log.use_time ?? 0}s` : '',
