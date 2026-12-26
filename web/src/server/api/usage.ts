@@ -154,6 +154,11 @@ function rangeFilter(query: URLSearchParams) {
     clauses.push('app_slug = ?')
     args.push(app)
   }
+  const upstream = Number(query.get('channel'))
+  if (upstream) {
+    clauses.push('upstream_id = ?')
+    args.push(upstream)
+  }
   return { where: `WHERE ${clauses.join(' AND ')}`, args }
 }
 

@@ -215,6 +215,10 @@ const now = Math.floor(Date.now() / 1000)
 const chart = await call('GET', `/api/data?start_timestamp=${now - 3600}&end_timestamp=${now + 60}&username=smoke-app`)
 check('看板按小时聚合', chart.data?.[0]?.token_used === 120 && chart.data[0].model_name === 'smoke-chat', chart)
 check('看板返回缓存命中数和分母', chart.data?.[0]?.cache_read_tokens === 60 && chart.data[0].cache_input_tokens === 100, chart)
+const chartOf = async (id) =>
+  (await call('GET', `/api/data?start_timestamp=${now - 3600}&end_timestamp=${now + 60}&username=smoke-app&channel=${id}`)).data
+const [sameUpstream, otherUpstream] = [await chartOf(upstreamId), await chartOf(upstreamId + 1000)]
+check('看板按服务商筛选', sameUpstream?.[0]?.token_used === 120 && otherUpstream?.length === 0, { sameUpstream, otherUpstream })
 const channel = await call('GET', `/api/channel/${upstreamId}`)
 check('上游累计用量', channel.data?.used_quota === 120, channel.data?.used_quota)
 

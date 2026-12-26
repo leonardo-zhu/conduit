@@ -199,5 +199,6 @@
   "By tokens": "By tokens",
   "By hit rate": "By hit rate",
   "No cache data in this period": "No cache data in this period",
-  "Requests without cache data are excluded": "Requests without cache data are excluded"
+  "Requests without cache data are excluded": "Requests without cache data are excluded",
+  "All upstreams": "All providers"
 }
