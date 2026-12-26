@@ -127,6 +127,7 @@
 - 协议转换迁自 `adapter/lib/transforms.ts`，改了三处：流式事件改用标准名 `response.output_text.delta`（adapter 用的是非标准的 `content_part.delta`）；不再追加 `[DONE]`；上游没给 usage 时 `response.completed` 不带 usage。
 - 记账：以上游返回的 usage 为准；拿不到时按字符数估算（约 2 字符 / token）并标“估算”。上游报错不扣额度。调用方中途断开：立即中止上游，按已收到的输出估算，状态码记 499。
 - 缓存命中（`usage_logs.cached_tokens`，2026-12-26 加）：输入里命中服务商缓存的部分，已包含在输入里，不影响额度。NULL 表示服务商没返回或是加列之前的记录，和“命中 0”不同。OpenClaw 的历史记录用 `backfill-cached-tokens.mjs` 从它的会话记录补，步骤见 [setup.md](setup.md)；Vita 的历史没有数据来源，补不了。
+- 看板的缓存统计：“模型调用分析”页有缓存命中 Token、缓存命中率两张卡片，和按时段的缓存图（Token 数 / 各模型命中率）。命中率 = 命中 token ÷ 输入 token，分母只算 `cached_tokens` 不为 NULL 的请求；按应用看用页面上的筛选。
 - 超时：等响应头 2 分钟；非流式总时长 5 分钟；流式 5 分钟没有任何数据算超时（流里发 `error` 事件后结束）。
 - 错误格式：`{ error: { type, code, message } }`。type：`authentication_error`（401，原因只进日志）、`invalid_request_error`（400）、`insufficient_quota`（429）、`upstream_unavailable`（503）、`upstream_error`（502，不透出上游细节）、`upstream_timeout`（504）。
 - `X-Request-Id`：调用方给了就沿用（否则生成），写进用量记录并在响应头返回。不支持 `previous_response_id`（400）。
