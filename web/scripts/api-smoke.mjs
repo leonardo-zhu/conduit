@@ -202,8 +202,8 @@ console.log('\n日志和看板')
 
 db.prepare(
   `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
-     upstream_model, input_tokens, output_tokens, is_stream, created_at)
-   VALUES ('smoke-req', ?, 'smoke-app', ?, 'smoke-t2', 'smoke-chat', ?, 'smoke-up', 'model-a', 100, 20, 1, ?)`
+     upstream_model, input_tokens, output_tokens, is_stream, created_at, cached_tokens)
+   VALUES ('smoke-req', ?, 'smoke-app', ?, 'smoke-t2', 'smoke-chat', ?, 'smoke-up', 'model-a', 100, 20, 1, ?, 60)`
 ).run(appId, tokenId, upstreamId, Math.floor(Date.now() / 1000))
 
 const logs = await call('GET', '/api/log?username=smoke-app')
@@ -214,6 +214,7 @@ check('日志统计', stat.data?.quota === 120, stat)
 const now = Math.floor(Date.now() / 1000)
 const chart = await call('GET', `/api/data?start_timestamp=${now - 3600}&end_timestamp=${now + 60}&username=smoke-app`)
 check('看板按小时聚合', chart.data?.[0]?.token_used === 120 && chart.data[0].model_name === 'smoke-chat', chart)
+check('看板返回缓存命中数和分母', chart.data?.[0]?.cache_read_tokens === 60 && chart.data[0].cache_input_tokens === 100, chart)
 const channel = await call('GET', `/api/channel/${upstreamId}`)
 check('上游累计用量', channel.data?.used_quota === 120, channel.data?.used_quota)
 

@@ -30,6 +30,8 @@ export interface QuotaDataItem {
   created_at: number
   cache_read_tokens?: number
   cache_creation_tokens?: number
+  /** Conduit: 服务商返回了缓存数的请求的输入 token，命中率的分母 */
+  cache_input_tokens?: number
   token_used?: number
   count?: number
   quota?: number
@@ -194,6 +196,9 @@ export interface DashboardFilters {
 }
 
 export type ConsumptionDistributionChartType = 'bar' | 'area'
+
+/** Conduit: 缓存图的两种视图 */
+export type CacheChartView = 'tokens' | 'rate'
 
 export type ModelAnalyticsChartTab = 'trend' | 'proportion' | 'top'
 

@@ -18,7 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Hash,
+  DatabaseZap,
   Layers,
+  Percent,
   Gauge,
   Zap,
   Flame,
@@ -37,7 +39,9 @@ interface StatCardConfig {
   description: string
   icon: LucideIcon
   iconTone: IconBadgeTone
-  getValue: (stat: Record<string, number>, days?: number) => number
+  /** null 表示没有数据，显示 -- */
+  getValue: (stat: Record<string, number>, days?: number) => number | null
+  format?: 'percent'
 }
 
 export function useModelStatCardsConfig(): StatCardConfig[] {
@@ -52,7 +56,7 @@ export function useModelStatCardsConfig(): StatCardConfig[] {
       iconTone: 'info',
       getValue: (stat) => stat?.rpm ?? 0,
     },
-    // Conduit: 额度就是 token 数，"总额度"和"总 Token"重复；缓存读写不统计
+    // Conduit: 额度就是 token 数，"总额度"和"总 Token"重复；缓存写入各家基本不返回，不统计
     {
       key: 'tokens',
       title: t('Total Tokens'),
@@ -60,6 +64,24 @@ export function useModelStatCardsConfig(): StatCardConfig[] {
       icon: Layers,
       iconTone: 'chart-4',
       getValue: (stat) => stat?.tpm ?? 0,
+    },
+    {
+      key: 'cacheRead',
+      title: t('Cached Tokens'),
+      description: t('Input tokens read from cache'),
+      icon: DatabaseZap,
+      iconTone: 'success',
+      getValue: (stat) => stat?.cacheRead ?? 0,
+    },
+    {
+      key: 'cacheHitRate',
+      title: t('Cache Hit Rate'),
+      description: t('Share of input tokens read from cache'),
+      icon: Percent,
+      iconTone: 'success',
+      format: 'percent',
+      getValue: (stat) =>
+        stat?.cacheInput ? stat.cacheRead / stat.cacheInput : null,
     },
     {
       key: 'avgRpm',

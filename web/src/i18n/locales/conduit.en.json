@@ -188,5 +188,16 @@
   "change.total": "{{count}} in total",
   "change.previous": "Previous",
   "change.next": "Next",
-  "change.via_password": "Password"
+  "change.via_password": "Password",
+  "Cached Tokens": "Cached Tokens",
+  "Input tokens read from cache": "Input tokens read from cache",
+  "Cache Hit Rate": "Cache Hit Rate",
+  "Share of input tokens read from cache": "Share of input tokens read from cache",
+  "Cache Usage": "Cache Usage",
+  "Cache hit": "Cache hit",
+  "Cache miss": "Cache miss",
+  "By tokens": "By tokens",
+  "By hit rate": "By hit rate",
+  "No cache data in this period": "No cache data in this period",
+  "Requests without cache data are excluded": "Requests without cache data are excluded"
 }

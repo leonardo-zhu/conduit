@@ -32,6 +32,7 @@ export {
   openExternalSpeedTest,
   getDefaultPingStatus,
 } from './api-info'
+export { buildCacheChartSpecs, formatPercent } from './cache-chart'
 export { processChartData, processUserChartData } from './charts'
 export {
   buildDashboardFlowData,
