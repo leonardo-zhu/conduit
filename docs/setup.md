@@ -44,3 +44,25 @@ runner（`r4s-conduit`）和部署目录（`/opt/stacks/conduit`，组 32772 可
   ```
 
   或者在 GitHub 上 revert 后重新推送。数据库迁移只增不改，旧版本能读新版本的库（不认识的列会被忽略）。
+
+## 补 OpenClaw 的历史缓存命中数（一次性）
+
+加 `cached_tokens` 列的版本部署之后，在本机仓库目录执行。脚本直接写 `conduit.db`，只改这一列，先看预览再加 `--apply`：
+
+```bash
+# 1. 从 OpenClaw 的会话记录提取（只有别名、时间和 token 数，不含对话内容）
+ssh istoreos 'cd /opt/stacks/openclaw && docker compose exec -T openclaw-gateway node --input-type=module - extract /home/node/.openclaw/agents' < web/scripts/backfill-cached-tokens.mjs > cached.jsonl
+ssh istoreos 'cat > /opt/conduit/web/data/cached.jsonl' < cached.jsonl
+
+# 2. 备份数据库（WAL 模式，不能直接 cp）
+ssh istoreos 'cd /opt/stacks/conduit && docker compose exec -T web node --input-type=module -' <<'EOF'
+import { DatabaseSync } from 'node:sqlite'
+new DatabaseSync('/data/conduit.db').exec("VACUUM INTO '/data/conduit.db.bak-pre-cached-tokens'")
+EOF
+
+# 3. 预览；数字没问题再在 cached.jsonl 后面加 --apply 写入
+ssh istoreos 'cd /opt/stacks/conduit && docker compose exec -T web node --input-type=module - import /data/cached.jsonl' < web/scripts/backfill-cached-tokens.mjs
+
+# 4. 清理
+ssh istoreos 'rm /opt/conduit/web/data/cached.jsonl' && rm cached.jsonl
+```
