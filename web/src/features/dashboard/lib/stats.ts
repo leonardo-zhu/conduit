@@ -47,6 +47,8 @@ export function calculateDashboardStats(data: QuotaDataItem[]) {
         totalCacheReadTokens:
           acc.totalCacheReadTokens +
           (Number.isFinite(cacheRead) ? Math.max(0, cacheRead) : 0),
+        totalCacheInputTokens:
+          acc.totalCacheInputTokens + (Number(item.cache_input_tokens) || 0),
         totalCacheCreationTokens:
           acc.totalCacheCreationTokens +
           (Number.isFinite(cacheCreation) ? Math.max(0, cacheCreation) : 0),
@@ -57,6 +59,7 @@ export function calculateDashboardStats(data: QuotaDataItem[]) {
       totalCount: 0,
       totalTokens: 0,
       totalCacheReadTokens: 0,
+      totalCacheInputTokens: 0,
       totalCacheCreationTokens: 0,
     }
   )

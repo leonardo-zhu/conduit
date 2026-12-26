@@ -188,5 +188,16 @@
   "change.total": "共 {{count}} 条",
   "change.previous": "上一页",
   "change.next": "下一页",
-  "change.via_password": "密码登录"
+  "change.via_password": "密码登录",
+  "Cached Tokens": "缓存命中 Token",
+  "Input tokens read from cache": "从缓存读取的输入 Token",
+  "Cache Hit Rate": "缓存命中率",
+  "Share of input tokens read from cache": "命中的输入 Token 占比",
+  "Cache Usage": "缓存使用情况",
+  "Cache hit": "命中缓存",
+  "Cache miss": "未命中",
+  "By tokens": "Token 数",
+  "By hit rate": "命中率",
+  "No cache data in this period": "这段时间没有缓存数据",
+  "Requests without cache data are excluded": "不含服务商没返回缓存数的请求"
 }

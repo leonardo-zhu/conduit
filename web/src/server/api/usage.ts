@@ -157,7 +157,10 @@ function rangeFilter(query: URLSearchParams) {
   return { where: `WHERE ${clauses.join(' AND ')}`, args }
 }
 
-const SUMS = `SUM(input_tokens + output_tokens) AS token_used, COUNT(*) AS count, SUM(input_tokens + output_tokens) AS quota`
+// 缓存命中率的分母只算服务商返回了缓存数的请求，不知道的（cached_tokens 为 NULL）不当成没命中
+const SUMS = `SUM(input_tokens + output_tokens) AS token_used, COUNT(*) AS count, SUM(input_tokens + output_tokens) AS quota,
+  COALESCE(SUM(cached_tokens), 0) AS cache_read_tokens,
+  COALESCE(SUM(CASE WHEN cached_tokens IS NOT NULL THEN input_tokens END), 0) AS cache_input_tokens`
 const HOUR = 'created_at - (created_at % 3600)'
 
 function byModelHour(query: URLSearchParams) {
