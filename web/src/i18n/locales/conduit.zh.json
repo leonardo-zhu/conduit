@@ -199,5 +199,6 @@
   "By tokens": "Token 数",
   "By hit rate": "命中率",
   "No cache data in this period": "这段时间没有缓存数据",
-  "Requests without cache data are excluded": "不含服务商没返回缓存数的请求"
+  "Requests without cache data are excluded": "不含服务商没返回缓存数的请求",
+  "All upstreams": "全部服务商"
 }

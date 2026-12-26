@@ -193,6 +193,8 @@ export interface DashboardFilters {
   end_timestamp?: Date
   time_granularity?: TimeGranularity
   username?: string
+  /** Conduit: 服务商 id，空表示全部 */
+  channel?: string
 }
 
 export type ConsumptionDistributionChartType = 'bar' | 'area'

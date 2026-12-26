@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
 import { Filter, RotateCcw, Calendar, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { getChannels } from '@/features/channels/api'
 import {
   TIME_GRANULARITY_OPTIONS,
   TIME_RANGE_PRESETS,
@@ -49,6 +51,9 @@ import type {
 import { getRollingDateRange, type TimeGranularity } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+
+/** 下拉框里“全部服务商”的值，不会传给接口 */
+const ALL_UPSTREAMS = 'all'
 
 interface ModelsFilterProps {
   preferences: DashboardChartPreferences
@@ -110,6 +115,19 @@ export function ModelsFilter(props: ModelsFilterProps) {
   const [selectedRange, setSelectedRange] = useState<number | null>(() =>
     detectQuickRangeDays(props.currentFilters)
   )
+
+  const { data: upstreams } = useQuery({
+    queryKey: ['dashboard', 'filter-upstreams'],
+    queryFn: async () => (await getChannels({ page_size: 100 })).data?.items,
+    enabled: open && !!isAdmin,
+  })
+  const upstreamItems = [
+    { value: ALL_UPSTREAMS, label: t('All upstreams') },
+    ...(upstreams ?? []).map((item) => ({
+      value: String(item.id),
+      label: item.name,
+    })),
+  ]
 
   const handleOpenChange = (nextOpen: boolean) => {
     // Sync the editing state from the applied filters every time the dialog
@@ -287,6 +305,33 @@ export function ModelsFilter(props: ModelsFilterProps) {
           {isAdmin && (
             <>
               <SectionDivider label={t('Admin Only')} />
+
+              <div className='grid gap-2'>
+                <Label htmlFor='channel'>{t('Upstream')}</Label>
+                <Select
+                  items={upstreamItems}
+                  value={filters.channel || ALL_UPSTREAMS}
+                  onValueChange={(value) =>
+                    handleChange(
+                      'channel',
+                      !value || value === ALL_UPSTREAMS ? '' : value
+                    )
+                  }
+                >
+                  <SelectTrigger id='channel'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {upstreamItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
 
               <div className='grid gap-2'>
                 <Label htmlFor='username'>{t('App ID')}</Label>
