@@ -162,6 +162,12 @@ const MIGRATIONS = [
   ALTER TABLE usage_logs ADD COLUMN cost REAL;`,
   // 服务商的订阅费用（JSON 数组，见 subscriptions.ts），扣费记录查询时按规则现算
   `ALTER TABLE upstreams ADD COLUMN subscriptions TEXT NOT NULL DEFAULT '[]';`,
+  // 免费额度（JSON：模型名 → 额度和校准记录）先于计费抵扣，见 pricing.ts。list_cost 是抵扣前的标价金额，
+  // cost 是实际要付的。索引用来算某个模型已经用了多少
+  `ALTER TABLE upstreams ADD COLUMN free_quotas TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE usage_logs ADD COLUMN list_cost REAL;
+  UPDATE usage_logs SET list_cost = cost WHERE cost IS NOT NULL;
+  CREATE INDEX usage_logs_upstream_model ON usage_logs(upstream_id, upstream_model, created_at);`,
 ]
 
 function open(): DatabaseSync {

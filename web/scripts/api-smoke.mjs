@@ -253,6 +253,33 @@ check('改单价不影响算过的记录', again.data?.backfilled === 0 && near(
 const costLog = (await call('GET', '/api/log?username=smoke-app')).data?.items?.[0]
 const costStat = await call('GET', '/api/log/stat?username=smoke-app')
 check('日志和日志统计带金额', near(JSON.parse(costLog.other).cost) && near(costStat.data?.cost), { costLog, costStat })
+const setQuota = (tokens) => call('PUT', '/api/channel', { id: upstreamId, free_quotas: { 'model-a': tokens } })
+check('免费额度为负被拒', !(await setQuota(-1)).success)
+await setQuota(90)
+// 120 个 token 里 90 个免费，付四分之一；标价已经改过，仍按原来的标价金额算
+check('免费额度按比例抵扣旧记录，不受调价影响', Math.abs((await spend())?.cost - expected / 4) < 1e-12, await spend())
+const freeLog = (await call('GET', '/api/log?username=smoke-app')).data?.items?.[0]
+check('日志带抵扣金额', Math.abs(JSON.parse(freeLog.other).free_cost - (expected * 3) / 4) < 1e-12, freeLog)
+await setQuota(500000)
+check('额度够用时花费为 0，不算没单价', (await spend())?.cost === 0 && (await spend())?.unpriced_count === 0, await spend())
+const quotaOf = async () => (await call('GET', `/api/channel/${upstreamId}`)).data?.free_quotas?.['model-a']
+check('返回余量', (await quotaOf())?.remaining === 500000 - 120, await quotaOf())
+const calibrate = (remaining) => call('PUT', '/api/channel', { id: upstreamId, quota_calibrations: { 'model-a': remaining } })
+check('校准余量不是整数被拒', !(await calibrate(1.5)).success)
+await calibrate(30)
+check('校准后余量以填的为准，旧账不变', (await quotaOf())?.remaining === 30 && (await spend())?.cost === 0, await quotaOf())
+// 校准之后的一条记录：120 个 token 里只剩 30 个免费；created_at 比校准晚，标价金额 100 元
+db.prepare(
+  `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
+     upstream_model, input_tokens, output_tokens, created_at, cost, list_cost)
+   VALUES ('smoke-req-2', ?, 'smoke-app', ?, 'smoke-t2', 'smoke-chat', ?, 'smoke-up', 'model-a', 100, 20, ?, 100, 100)`
+).run(appId, tokenId, upstreamId, Math.floor(Date.now() / 1000) + 5)
+await setQuota(400000)
+const second = db.prepare("SELECT cost FROM usage_logs WHERE request_id = 'smoke-req-2'").get()
+check('改额度重算时保留校准', second.cost === 75 && (await quotaOf())?.remaining === 0, second)
+db.prepare("DELETE FROM usage_logs WHERE request_id = 'smoke-req-2'").run()
+await setQuota(0)
+check('去掉免费额度后恢复', near((await spend())?.cost), await spend())
 
 // ---------------------------------------------------------------------------
 console.log('\n订阅费用')

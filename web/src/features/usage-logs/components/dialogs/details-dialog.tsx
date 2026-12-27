@@ -240,6 +240,9 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
 
   if (other.cost !== undefined) {
     rows.push({ label: t('Spend'), value: formatCost(other.cost) })
+    if (other.free_cost) {
+      rows.push({ label: t('Covered by free quota'), value: formatCost(other.free_cost) })
+    }
   }
 
   return (

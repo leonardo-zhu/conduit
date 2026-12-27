@@ -24,6 +24,7 @@ interface UsageRow {
   output_tokens: number
   cached_tokens: number | null
   cost: number | null
+  list_cost: number | null
   is_stream: number
   status_code: number
   error: string
@@ -76,6 +77,8 @@ function toLog(row: UsageRow, appNames: Map<number, string>) {
       ...(row.cached_tokens !== null && { cache_tokens: row.cached_tokens }),
       // 元；没算过（不计费或没有单价）时不带
       ...(row.cost !== null && { cost: row.cost }),
+      // 免费额度抵掉的金额
+      ...(row.cost !== null && (row.list_cost ?? 0) > row.cost && { free_cost: row.list_cost! - row.cost }),
     }),
     request_id: row.request_id,
     upstream_request_id: '',

@@ -78,14 +78,25 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { createChannel, fetchUpstreamModels, updateChannel } from '../../api'
 import { CHANNEL_STATUS } from '../../constants'
 import { channelsQueryKeys } from '../../lib'
-import { findPriceError, toPriceForm, toPriceTable, type PriceForm } from '../../lib/prices'
+import {
+  findCalibrationError,
+  findFreeQuotaError,
+  findPriceError,
+  toCalibrations,
+  toFreeQuotaForm,
+  toFreeQuotas,
+  toPriceForm,
+  toPriceTable,
+  type FreeQuotaForm,
+  type PriceForm,
+} from '../../lib/prices'
 import {
   findSubscriptionError,
   toSubscriptionForm,
   toSubscriptions,
   type SubscriptionForm,
 } from '../../lib/subscriptions'
-import type { Channel } from '../../types'
+import type { Channel, ChannelPayload } from '../../types'
 import { ModelPrices } from './model-prices'
 import { SubscriptionFees } from './subscription-fees'
 
@@ -119,6 +130,8 @@ function getSchema(t: (key: string) => string, isUpdate: boolean) {
     models: z.array(z.string()),
     metered: z.boolean(),
     prices: z.custom<PriceForm>(),
+    free_quotas: z.custom<FreeQuotaForm>(),
+    quota_calibrations: z.custom<Record<string, string>>(),
     subscriptions: z.custom<SubscriptionForm[]>(),
     backfill_cost: z.boolean(),
     test_model: z.string(),
@@ -128,6 +141,22 @@ function getSchema(t: (key: string) => string, isUpdate: boolean) {
     .superRefine((values, ctx) => {
       const error = values.metered ? findPriceError(values.prices, values.models) : null
       if (error) ctx.addIssue({ code: 'custom', path: ['prices'], message: `${error.model}: ${t(error.messageKey)}` })
+      const quotaError = values.metered ? findFreeQuotaError(values.free_quotas) : null
+      if (quotaError) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['free_quotas'],
+          message: `${quotaError}: ${t('The free quota must be a number of 0 or more')}`,
+        })
+      }
+      const calibrationError = values.metered ? findCalibrationError(values.quota_calibrations) : null
+      if (calibrationError) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['quota_calibrations'],
+          message: `${calibrationError}: ${t('The remaining quota must be a whole number of tokens')}`,
+        })
+      }
       const feeError = findSubscriptionError(values.subscriptions)
       if (feeError) ctx.addIssue({ code: 'custom', path: ['subscriptions'], message: t(feeError) })
     })
@@ -147,6 +176,8 @@ const EMPTY_VALUES: FormValues = {
   models: [],
   metered: false,
   prices: {},
+  free_quotas: {},
+  quota_calibrations: {},
   subscriptions: [],
   backfill_cost: false,
   test_model: '',
@@ -166,6 +197,8 @@ function toFormValues(channel: Channel): FormValues {
     models: channel.models.split(',').filter(Boolean),
     metered: channel.metered ?? false,
     prices: toPriceForm(channel.prices),
+    free_quotas: toFreeQuotaForm(channel.free_quotas),
+    quota_calibrations: {},
     subscriptions: toSubscriptionForm(channel.subscriptions),
     backfill_cost: false,
     test_model: channel.test_model ?? '',
@@ -174,7 +207,7 @@ function toFormValues(channel: Channel): FormValues {
   }
 }
 
-function toPayload(values: FormValues): Partial<Channel> {
+function toPayload(values: FormValues): ChannelPayload {
   return {
     name: values.name,
     slug: values.slug,
@@ -185,7 +218,10 @@ function toPayload(values: FormValues): Partial<Channel> {
     metered: values.metered,
     subscriptions: toSubscriptions(values.subscriptions),
     // 关掉计费时不动已填的单价，再打开还在
-    ...(values.metered && { prices: toPriceTable(values.prices, values.models) }),
+    ...(values.metered && {
+      prices: toPriceTable(values.prices, values.models),
+      free_quotas: toFreeQuotas(values.free_quotas),
+    }),
     test_model: values.test_model || null,
     // 需求不含渠道自动禁用
     auto_ban: 0,
@@ -267,6 +303,7 @@ export function ChannelMutateDrawer({
         ? await updateChannel(currentRow.id, {
             ...payload,
             ...(values.metered && values.backfill_cost && { backfill_cost: true }),
+            ...(values.metered && { quota_calibrations: toCalibrations(values.quota_calibrations) }),
           })
         : await createChannel({ mode: 'single', channel: payload })
       if (!result.success) {
@@ -552,11 +589,37 @@ export function ChannelMutateDrawer({
                     name='prices'
                     render={({ field }) => (
                       <FormItem>
-                        <ModelPrices models={models} value={field.value} onChange={field.onChange} />
+                        <ModelPrices
+                          models={models}
+                          value={field.value}
+                          onChange={field.onChange}
+                          freeQuotas={form.watch('free_quotas')}
+                          onFreeQuotasChange={(value) =>
+                            form.setValue('free_quotas', value, {
+                              shouldDirty: true,
+                              shouldValidate: form.formState.isSubmitted,
+                            })
+                          }
+                          savedQuotas={currentRow?.free_quotas ?? {}}
+                          calibrations={form.watch('quota_calibrations')}
+                          onCalibrationsChange={(value) =>
+                            form.setValue('quota_calibrations', value, {
+                              shouldDirty: true,
+                              shouldValidate: form.formState.isSubmitted,
+                            })
+                          }
+                        />
                         <FormMessage />
                       </FormItem>
                     )}
                   />
+                  <FormField control={form.control} name='free_quotas' render={() => <FormMessage />} />
+                  <FormField control={form.control} name='quota_calibrations' render={() => <FormMessage />} />
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'The free quota is a one-time allowance in units of 10,000 tokens, input and output combined. It is used up in order before anything is charged; changing it recalculates past requests. If the provider shows a different number left, enter it to correct the count from now on; past requests stay as they are.'
+                    )}
+                  </p>
                   {isUpdate && (
                     <FormField
                       control={form.control}

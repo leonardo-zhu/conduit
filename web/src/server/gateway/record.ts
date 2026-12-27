@@ -6,7 +6,7 @@
  * 记完再做异常检测（alerts.ts），有问题记事件。
  */
 import { db, nowSeconds, transaction } from '../db'
-import { costOf, parsePriceTable } from '../pricing'
+import { afterFreeQuota, costOf, parseFreeQuotas, parsePriceTable, remainingQuota } from '../pricing'
 import { checkAfterRequest } from './alerts'
 import type { GatewayAuth, RouteTarget } from './context'
 
@@ -38,7 +38,7 @@ export function recordUsage(input: UsageEntry) {
   const entry = { ...input, error: input.error.slice(0, ERROR_TEXT_LIMIT) }
   const charge = entry.inputTokens + entry.outputTokens
   const { upstream, upstreamModel } = entry.target
-  const cost = upstream.metered
+  const listCost = upstream.metered
     ? costOf(parsePriceTable(upstream.prices)[upstreamModel], {
         input: entry.inputTokens,
         output: entry.outputTokens,
@@ -46,13 +46,18 @@ export function recordUsage(input: UsageEntry) {
       })
     : null
   const now = nowSeconds()
+  const quota = parseFreeQuotas(upstream.free_quotas)[upstreamModel]
   transaction(() => {
+    const cost =
+      listCost === null
+        ? null
+        : afterFreeQuota(listCost, charge, remainingQuota(upstream.id, upstreamModel, quota))
     db()
       .prepare(
         `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
            upstream_model, input_tokens, output_tokens, is_stream, status_code, error, first_token_ms, duration_ms,
-           estimated, ip, created_at, cached_tokens, cost)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           estimated, ip, created_at, cached_tokens, cost, list_cost)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         entry.requestId,
@@ -75,7 +80,8 @@ export function recordUsage(input: UsageEntry) {
         entry.ip,
         now,
         entry.cachedTokens ?? null,
-        cost
+        cost,
+        listCost
       )
     db()
       .prepare('UPDATE tokens SET used = used + ?, last_used_at = ? WHERE id = ?')
