@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
+  Coins,
   Hash,
   DatabaseZap,
   Layers,
@@ -41,7 +42,9 @@ interface StatCardConfig {
   iconTone: IconBadgeTone
   /** null 表示没有数据，显示 -- */
   getValue: (stat: Record<string, number>, days?: number) => number | null
-  format?: 'percent'
+  format?: 'percent' | 'cost'
+  /** 按数据替换说明文字，返回空时用 description */
+  getNote?: (stat: Record<string, number>) => string | undefined
 }
 
 export function useModelStatCardsConfig(): StatCardConfig[] {
@@ -64,6 +67,17 @@ export function useModelStatCardsConfig(): StatCardConfig[] {
       icon: Layers,
       iconTone: 'chart-4',
       getValue: (stat) => stat?.tpm ?? 0,
+    },
+    {
+      key: 'cost',
+      title: t('Spend'),
+      description: t('Providers with billing on'),
+      icon: Coins,
+      iconTone: 'warning',
+      format: 'cost',
+      getValue: (stat) => stat?.cost ?? 0,
+      getNote: (stat) =>
+        stat?.unpriced ? t('{{count}} requests have no price', { count: stat.unpriced }) : undefined,
     },
     {
       key: 'cacheRead',

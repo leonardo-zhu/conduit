@@ -33,6 +33,7 @@ export {
   getDefaultPingStatus,
 } from './api-info'
 export { buildCacheChartSpecs, formatPercent } from './cache-chart'
+export { buildCostChartSpec } from './cost-chart'
 export { processChartData, processUserChartData } from './charts'
 export {
   buildDashboardFlowData,

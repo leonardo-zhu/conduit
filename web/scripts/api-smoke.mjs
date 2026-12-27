@@ -223,6 +223,38 @@ const channel = await call('GET', `/api/channel/${upstreamId}`)
 check('上游累计用量', channel.data?.used_quota === 120, channel.data?.used_quota)
 
 // ---------------------------------------------------------------------------
+console.log('\n计费')
+
+const spend = async () =>
+  (await call('GET', `/api/data?start_timestamp=${now - 3600}&end_timestamp=${now + 60}&username=smoke-app`)).data?.[0]
+check('默认不计费，也不提示缺单价', channel.data?.metered === false && (await spend())?.unpriced_count === 0, channel.data)
+const badPrice = await call('PUT', '/api/channel', { id: upstreamId, prices: { 'model-a': [{ up_to: null, input: -1, output: 1 }] } })
+check('单价为负被拒', !badPrice.success, badPrice)
+const badTiers = await call('PUT', '/api/channel', {
+  id: upstreamId,
+  prices: { 'model-a': [{ up_to: null, input: 1, output: 1 }, { up_to: 1000, input: 1, output: 1 }] },
+})
+check('不限的档位不在最后被拒', !badTiers.success, badTiers)
+await call('PUT', '/api/channel', { id: upstreamId, metered: true })
+check('打开计费但没单价时提示', (await spend())?.unpriced_count === 1, await spend())
+const priced = (input) => ({
+  id: upstreamId,
+  prices: { 'model-a': [{ up_to: 99, input: 9, cached: 9, output: 9 }, { up_to: null, input, cached: 0.5, output: 3 }] },
+})
+await call('PUT', '/api/channel', priced(1))
+check('只填单价不动旧记录', (await spend())?.cost === 0, await spend())
+const filled = await call('PUT', '/api/channel', { ...priced(1), backfill_cost: true })
+// 输入 100（命中 60）落到第二档：(40 × 1 + 60 × 0.5 + 20 × 3) ÷ 100 万
+const expected = 130 / 1e6
+const near = (v) => Math.abs(v - expected) < 1e-12
+check('勾选后补算旧记录，按输入长度分档', filled.data?.backfilled === 1 && near((await spend())?.cost), filled)
+const again = await call('PUT', '/api/channel', { ...priced(100), backfill_cost: true })
+check('改单价不影响算过的记录', again.data?.backfilled === 0 && near((await spend())?.cost), again)
+const costLog = (await call('GET', '/api/log?username=smoke-app')).data?.items?.[0]
+const costStat = await call('GET', '/api/log/stat?username=smoke-app')
+check('日志和日志统计带金额', near(JSON.parse(costLog.other).cost) && near(costStat.data?.cost), { costLog, costStat })
+
+// ---------------------------------------------------------------------------
 console.log('\n清理')
 
 const delApp = await call('DELETE', `/api/user/${appId}`)

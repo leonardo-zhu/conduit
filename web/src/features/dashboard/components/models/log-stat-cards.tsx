@@ -34,6 +34,7 @@ import type {
   DashboardFilters,
 } from '@/features/dashboard/types'
 import { toIntlLocale } from '@/i18n/languages'
+import { formatCost } from '@/lib/cost'
 import { formatCompactNumber, formatNumber } from '@/lib/format'
 import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -120,6 +121,8 @@ export function LogStatCards(props: LogStatCardsProps) {
     tpm: stats?.totalTokens ?? 0,
     cacheRead: stats?.totalCacheReadTokens ?? 0,
     cacheInput: stats?.totalCacheInputTokens ?? 0,
+    cost: stats?.totalCost ?? 0,
+    unpriced: stats?.totalUnpriced ?? 0,
     cacheCreation: stats?.totalCacheCreationTokens ?? 0,
   }
 
@@ -132,6 +135,9 @@ export function LogStatCards(props: LogStatCardsProps) {
     } else if (config.format === 'percent') {
       const text = formatPercent(rawValue)
       formatted = { displayValue: text, fullValue: text }
+    } else if (config.format === 'cost') {
+      const text = formatCost(rawValue)
+      formatted = { displayValue: text, fullValue: text }
     } else {
       formatted = formatStatNumber(rawValue, locale)
     }
@@ -141,7 +147,7 @@ export function LogStatCards(props: LogStatCardsProps) {
       title: config.title,
       value: formatted.displayValue,
       fullValue: formatted.fullValue,
-      desc: config.description,
+      desc: config.getNote?.(adaptedStats) ?? config.description,
       icon: config.icon,
       iconTone: config.iconTone,
     }
@@ -149,7 +155,7 @@ export function LogStatCards(props: LogStatCardsProps) {
 
   return (
     <div className='overflow-hidden rounded-lg border'>
-      <div className='divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-3 lg:grid-cols-6'>
+      <div className='divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-4 xl:grid-cols-7'>
         {items.map((it, idx) => {
           const Icon = it.icon
           let valueContent
