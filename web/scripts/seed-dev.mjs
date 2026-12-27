@@ -142,4 +142,17 @@ for (const [tokenId, u] of used) {
 }
 db.exec('COMMIT')
 
+// MiniMax 打开计费（单价是编的），并给上面的记录补算金额
+await call('PUT', '/api/channel', {
+  id: minimax.id,
+  metered: true,
+  prices: {
+    'MiniMax-M2': [
+      { up_to: 4000, input: 2, cached: 0.4, output: 8 },
+      { up_to: null, input: 4, cached: 0.8, output: 16 },
+    ],
+  },
+  backfill_cost: true,
+})
+
 console.log('已写入示例数据：2 个应用、3 个上游、4 个别名、6 个令牌、420 条用量记录')
