@@ -22,6 +22,7 @@ interface UsageRow {
   input_tokens: number
   output_tokens: number
   cached_tokens: number | null
+  cost: number | null
   is_stream: number
   status_code: number
   error: string
@@ -72,6 +73,8 @@ function toLog(row: UsageRow, appNames: Map<number, string>) {
       status_code: row.status_code,
       // 不知道时不带这个字段，界面上不显示
       ...(row.cached_tokens !== null && { cache_tokens: row.cached_tokens }),
+      // 元；没算过（不计费或没有单价）时不带
+      ...(row.cost !== null && { cost: row.cost }),
     }),
     request_id: row.request_id,
     upstream_request_id: '',
@@ -127,16 +130,19 @@ route('GET', '/api/log', ({ query }) => {
 
 route('GET', '/api/log/stat', ({ query }) => {
   const { where, args } = logFilter(query)
-  const { quota } = db()
-    .prepare(`SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS quota FROM usage_logs ${where}`)
-    .get(...args) as { quota: number }
+  const { quota, cost } = db()
+    .prepare(
+      `SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS quota, COALESCE(SUM(cost), 0) AS cost
+       FROM usage_logs ${where}`
+    )
+    .get(...args) as { quota: number; cost: number }
   // 最近 60 秒的请求数和 token 数
   const recent = db()
     .prepare(
       `SELECT COUNT(*) AS rpm, COALESCE(SUM(input_tokens + output_tokens), 0) AS tpm FROM usage_logs WHERE created_at >= ?`
     )
     .get(Math.floor(Date.now() / 1000) - 60) as { rpm: number; tpm: number }
-  return ok({ quota, rpm: recent.rpm, tpm: recent.tpm })
+  return ok({ quota, cost, rpm: recent.rpm, tpm: recent.tpm })
 })
 
 // ---------------------------------------------------------------------------
@@ -162,10 +168,14 @@ function rangeFilter(query: URLSearchParams) {
   return { where: `WHERE ${clauses.join(' AND ')}`, args }
 }
 
+// unpriced_count：按量付费的服务商里没算出金额的请求（没填单价），界面上提示花费不完整。
 // 缓存命中率的分母只算服务商返回了缓存数的请求，不知道的（cached_tokens 为 NULL）不当成没命中
 const SUMS = `SUM(input_tokens + output_tokens) AS token_used, COUNT(*) AS count, SUM(input_tokens + output_tokens) AS quota,
   COALESCE(SUM(cached_tokens), 0) AS cache_read_tokens,
-  COALESCE(SUM(CASE WHEN cached_tokens IS NOT NULL THEN input_tokens END), 0) AS cache_input_tokens`
+  COALESCE(SUM(CASE WHEN cached_tokens IS NOT NULL THEN input_tokens END), 0) AS cache_input_tokens,
+  COALESCE(SUM(cost), 0) AS cost,
+  COALESCE(SUM(cost IS NULL AND input_tokens + output_tokens > 0
+    AND upstream_id IN (SELECT id FROM upstreams WHERE metered = 1)), 0) AS unpriced_count`
 const HOUR = 'created_at - (created_at % 3600)'
 
 function byModelHour(query: URLSearchParams) {

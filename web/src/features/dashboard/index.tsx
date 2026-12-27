@@ -63,6 +63,7 @@ const route = getRouteApi('/_authenticated/dashboard/$section')
 const LOG_STAT_CARD_FALLBACK_KEYS = [
   'count',
   'tokens',
+  'cost',
   'cache-read',
   'cache-hit-rate',
   'average-rpm',
@@ -93,6 +94,12 @@ const LazyCacheChart = lazy(() =>
   }))
 )
 
+const LazyCostChart = lazy(() =>
+  import('./components/models/cost-chart').then((m) => ({
+    default: m.CostChart,
+  }))
+)
+
 const LazyUserCharts = lazy(() =>
   import('./components/users/user-charts').then((m) => ({
     default: m.UserCharts,
@@ -108,7 +115,7 @@ const LazyFlowCharts = lazy(() =>
 function LogStatCardsFallback() {
   return (
     <div className='overflow-hidden rounded-lg border'>
-      <div className='divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-3 lg:grid-cols-6'>
+      <div className='divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-4 xl:grid-cols-7'>
         {LOG_STAT_CARD_FALLBACK_KEYS.map((key, index) => (
           <div
             key={key}
@@ -336,6 +343,17 @@ export function Dashboard() {
                     defaultChartType={
                       chartPreferences.consumptionDistributionChart
                     }
+                    timeGranularity={
+                      modelFilters.time_granularity || DEFAULT_TIME_GRANULARITY
+                    }
+                  />
+                </Suspense>
+              </FadeIn>
+              <FadeIn delay={0.1}>
+                <Suspense fallback={<ModelChartsFallback />}>
+                  <LazyCostChart
+                    data={modelData}
+                    loading={dataLoading}
                     timeGranularity={
                       modelFilters.time_granularity || DEFAULT_TIME_GRANULARITY
                     }

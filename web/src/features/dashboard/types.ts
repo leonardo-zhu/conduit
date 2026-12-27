@@ -32,6 +32,10 @@ export interface QuotaDataItem {
   cache_creation_tokens?: number
   /** Conduit: 服务商返回了缓存数的请求的输入 token，命中率的分母 */
   cache_input_tokens?: number
+  /** Conduit: 花费（元），只含打开了计费的服务商 */
+  cost?: number
+  /** Conduit: 该计费但没有单价、没算出金额的请求数 */
+  unpriced_count?: number
   token_used?: number
   count?: number
   quota?: number
