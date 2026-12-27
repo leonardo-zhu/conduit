@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { IconBadgeTone } from '@/components/ui/icon-badge'
 import { safeDivide } from '@/features/dashboard/lib'
+import { formatCost } from '@/lib/cost'
 
 interface StatCardConfig {
   key: string
@@ -71,13 +72,18 @@ export function useModelStatCardsConfig(): StatCardConfig[] {
     {
       key: 'cost',
       title: t('Spend'),
-      description: t('Providers with billing on'),
+      description: t('Pay-as-you-go and subscription fees'),
       icon: Coins,
       iconTone: 'warning',
       format: 'cost',
       getValue: (stat) => stat?.cost ?? 0,
-      getNote: (stat) =>
-        stat?.unpriced ? t('{{count}} requests have no price', { count: stat.unpriced }) : undefined,
+      getNote: (stat) => {
+        if (stat?.unpriced) return t('{{count}} requests have no price', { count: stat.unpriced })
+        if (stat?.subscriptionCost) {
+          return t('Includes {{amount}} in subscriptions', { amount: formatCost(stat.subscriptionCost) })
+        }
+        return undefined
+      },
     },
     {
       key: 'cacheRead',
@@ -122,6 +128,8 @@ export function useSummaryCardsConfig(totals: {
   todayUsageDisplay: string
   usedDisplay: string
   requestCountDisplay: string
+  monthSpendDisplay: string
+  totalSpendDisplay: string
   currencyLabel: string
   currencyEnabled: boolean
 }) {
@@ -152,6 +160,14 @@ export function useSummaryCardsConfig(totals: {
       value: totals.requestCountDisplay,
       description: t('Total requests made'),
       icon: Activity,
+    },
+    // Conduit: 花费（元），含按量付费和订阅费
+    {
+      key: 'spend',
+      title: t('Spend this month'),
+      value: totals.monthSpendDisplay,
+      description: t('{{amount}} in total', { amount: totals.totalSpendDisplay }),
+      icon: Coins,
     },
   ]
 }

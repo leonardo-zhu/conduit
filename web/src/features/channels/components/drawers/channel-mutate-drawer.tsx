@@ -79,8 +79,15 @@ import { createChannel, fetchUpstreamModels, updateChannel } from '../../api'
 import { CHANNEL_STATUS } from '../../constants'
 import { channelsQueryKeys } from '../../lib'
 import { findPriceError, toPriceForm, toPriceTable, type PriceForm } from '../../lib/prices'
+import {
+  findSubscriptionError,
+  toSubscriptionForm,
+  toSubscriptions,
+  type SubscriptionForm,
+} from '../../lib/subscriptions'
 import type { Channel } from '../../types'
 import { ModelPrices } from './model-prices'
+import { SubscriptionFees } from './subscription-fees'
 
 // Conduit: 上游不区分服务商，也不按服务商给默认值。
 // OpenAI 兼容地址必填，Chat Completions 一定提供；Responses API 用开关决定是否提供（默认关），
@@ -112,6 +119,7 @@ function getSchema(t: (key: string) => string, isUpdate: boolean) {
     models: z.array(z.string()),
     metered: z.boolean(),
     prices: z.custom<PriceForm>(),
+    subscriptions: z.custom<SubscriptionForm[]>(),
     backfill_cost: z.boolean(),
     test_model: z.string(),
     enabled: z.boolean(),
@@ -120,6 +128,8 @@ function getSchema(t: (key: string) => string, isUpdate: boolean) {
     .superRefine((values, ctx) => {
       const error = values.metered ? findPriceError(values.prices, values.models) : null
       if (error) ctx.addIssue({ code: 'custom', path: ['prices'], message: `${error.model}: ${t(error.messageKey)}` })
+      const feeError = findSubscriptionError(values.subscriptions)
+      if (feeError) ctx.addIssue({ code: 'custom', path: ['subscriptions'], message: t(feeError) })
     })
 }
 
@@ -137,6 +147,7 @@ const EMPTY_VALUES: FormValues = {
   models: [],
   metered: false,
   prices: {},
+  subscriptions: [],
   backfill_cost: false,
   test_model: '',
   enabled: true,
@@ -155,6 +166,7 @@ function toFormValues(channel: Channel): FormValues {
     models: channel.models.split(',').filter(Boolean),
     metered: channel.metered ?? false,
     prices: toPriceForm(channel.prices),
+    subscriptions: toSubscriptionForm(channel.subscriptions),
     backfill_cost: false,
     test_model: channel.test_model ?? '',
     enabled: channel.status === CHANNEL_STATUS.ENABLED,
@@ -171,6 +183,7 @@ function toPayload(values: FormValues): Partial<Channel> {
     base_url: values.base_url.replace(/\/+$/, '') || null,
     models: values.models.join(','),
     metered: values.metered,
+    subscriptions: toSubscriptions(values.subscriptions),
     // 关掉计费时不动已填的单价，再打开还在
     ...(values.metered && { prices: toPriceTable(values.prices, values.models) }),
     test_model: values.test_model || null,
@@ -511,7 +524,7 @@ export function ChannelMutateDrawer({
             <SideDrawerSection>
               <SideDrawerSectionHeader
                 title={t('Billing')}
-                description={t('Leave off for subscription plans; their requests count no spend.')}
+                description={t('Pay-as-you-go prices and subscription fees both count as spend. Leave both empty to track nothing.')}
                 icon={<Coins className='size-4' />}
                 iconTone='warning'
               />
@@ -520,7 +533,7 @@ export function ChannelMutateDrawer({
                 name='metered'
                 render={({ field }) => (
                   <FormItem className={sideDrawerSwitchItemClassName()}>
-                    <FormLabel className='text-sm'>{t('Track spend for this provider')}</FormLabel>
+                    <FormLabel className='text-sm'>{t('Charge by tokens')}</FormLabel>
                     <FormControl>
                       <Switch checked={field.value} onCheckedChange={field.onChange} />
                     </FormControl>
@@ -562,6 +575,22 @@ export function ChannelMutateDrawer({
                   )}
                 </>
               )}
+              <FormField
+                control={form.control}
+                name='subscriptions'
+                render={({ field }) => (
+                  <FormItem>
+                    <Label className='text-sm'>{t('Subscription fee')}</Label>
+                    <FormDescription className='text-xs'>
+                      {t(
+                        'For plans paid by month, quarter or year. Each payment counts on the day it is charged. Add another entry when the price changes.'
+                      )}
+                    </FormDescription>
+                    <SubscriptionFees value={field.value} onChange={field.onChange} />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </SideDrawerSection>
 
             <SideDrawerSection>

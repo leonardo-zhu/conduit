@@ -160,6 +160,8 @@ const MIGRATIONS = [
   `ALTER TABLE upstreams ADD COLUMN metered INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE upstreams ADD COLUMN prices TEXT NOT NULL DEFAULT '{}';
   ALTER TABLE usage_logs ADD COLUMN cost REAL;`,
+  // 服务商的订阅费用（JSON 数组，见 subscriptions.ts），扣费记录查询时按规则现算
+  `ALTER TABLE upstreams ADD COLUMN subscriptions TEXT NOT NULL DEFAULT '[]';`,
 ]
 
 function open(): DatabaseSync {
