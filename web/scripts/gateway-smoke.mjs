@@ -79,7 +79,7 @@ try {
 db.exec("DELETE FROM apps WHERE slug LIKE 'smoke-gw%'; DELETE FROM upstreams WHERE name LIKE 'smoke-gw%'; DELETE FROM events WHERE subject_name LIKE 'smoke-gw%';")
 await admin('POST', '/api/user/login', { username: 'admin', password: PASSWORD })
 
-const chatUp = await admin('POST', '/api/channel', { channel: { name: 'smoke-gw-chat', slug: 'smoke-gw-chat', responses_mode: 'convert', base_url: MOCK_FOR_GATEWAY, key: 'mock-chat-key' } })
+const chatUp = await admin('POST', '/api/channel', { channel: { name: 'smoke-gw-chat', slug: 'smoke-gw-chat', responses_mode: 'convert', base_url: MOCK_FOR_GATEWAY, key: 'mock-chat-key', metered: true, prices: { normal: [{ up_to: null, input: 1, cached: 0.5, output: 2 }] } } })
 const nativeUp = await admin('POST', '/api/channel', { channel: { name: 'smoke-gw-native', slug: 'smoke-gw-native', responses_mode: 'native', base_url: MOCK_FOR_GATEWAY, anthropic_base_url: `${MOCK_FOR_GATEWAY}/anthropic/`, key: 'mock-native-key' } })
 const offUp = await admin('POST', '/api/channel', { channel: { name: 'smoke-gw-off', slug: 'smoke-gw-off', models: 'normal', responses_mode: 'convert', base_url: MOCK_FOR_GATEWAY, key: 'k', status: 2 } })
 // 服务商 4xx 的提醒单独用一个上游，免得和其他用例的连续失败计数混在一起
@@ -180,6 +180,8 @@ const text = json.output?.find((o) => o.type === 'message')?.content?.[0]?.text
 check('非流式转成 Responses，<think> 拆成 reasoning', text === '你好，世界' && json.output.some((o) => o.type === 'reasoning'), json)
 let log = lastLog('smoke-gw-req-1')
 check('记账：输入 10 / 输出 5，不是估算', log?.input_tokens === 10 && log.output_tokens === 5 && log.cached_tokens === 4 && !log.estimated && log.error === '', log)
+// (6 × 1 + 命中 4 × 0.5 + 5 × 2) ÷ 100 万
+check('打开计费的服务商记下金额', Math.abs(log?.cost - 18 / 1e6) < 1e-12, log?.cost)
 
 res = await gw('/v1/responses', key, { model: 'smoke-gw-chat', input: '你好', stream: true }, { 'X-Request-Id': 'smoke-gw-req-2' })
 let events = await readEvents(res)

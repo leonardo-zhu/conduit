@@ -27,7 +27,7 @@ For commercial licensing, please contact support@quantumnous.com
  */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { Boxes, Download, KeyRound, Loader2, Settings2 } from 'lucide-react'
+import { Boxes, Coins, Download, KeyRound, Loader2, Settings2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -45,6 +45,7 @@ import {
 } from '@/components/drawer-layout'
 import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -77,7 +78,9 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { createChannel, fetchUpstreamModels, updateChannel } from '../../api'
 import { CHANNEL_STATUS } from '../../constants'
 import { channelsQueryKeys } from '../../lib'
+import { findPriceError, toPriceForm, toPriceTable, type PriceForm } from '../../lib/prices'
 import type { Channel } from '../../types'
+import { ModelPrices } from './model-prices'
 
 // Conduit: 上游不区分服务商，也不按服务商给默认值。
 // OpenAI 兼容地址必填，Chat Completions 一定提供；Responses API 用开关决定是否提供（默认关），
@@ -88,7 +91,8 @@ type ResponsesKind = Exclude<ResponsesMode, 'none'>
 const RESPONSES_KINDS: ResponsesKind[] = ['native', 'convert']
 
 function getSchema(t: (key: string) => string, isUpdate: boolean) {
-  return z.object({
+  return z
+    .object({
     name: z.string().trim().min(1, t('Please enter a name')),
     slug: z
       .string()
@@ -106,10 +110,17 @@ function getSchema(t: (key: string) => string, isUpdate: boolean) {
       ? z.string()
       : z.string().trim().min(1, t('Please enter the API key')),
     models: z.array(z.string()),
+    metered: z.boolean(),
+    prices: z.custom<PriceForm>(),
+    backfill_cost: z.boolean(),
     test_model: z.string(),
     enabled: z.boolean(),
     remark: z.string(),
   })
+    .superRefine((values, ctx) => {
+      const error = values.metered ? findPriceError(values.prices, values.models) : null
+      if (error) ctx.addIssue({ code: 'custom', path: ['prices'], message: `${error.model}: ${t(error.messageKey)}` })
+    })
 }
 
 type FormValues = z.infer<ReturnType<typeof getSchema>>
@@ -124,6 +135,9 @@ const EMPTY_VALUES: FormValues = {
   base_url: '',
   key: '',
   models: [],
+  metered: false,
+  prices: {},
+  backfill_cost: false,
   test_model: '',
   enabled: true,
   remark: '',
@@ -139,6 +153,9 @@ function toFormValues(channel: Channel): FormValues {
     base_url: channel.base_url ?? '',
     key: '',
     models: channel.models.split(',').filter(Boolean),
+    metered: channel.metered ?? false,
+    prices: toPriceForm(channel.prices),
+    backfill_cost: false,
     test_model: channel.test_model ?? '',
     enabled: channel.status === CHANNEL_STATUS.ENABLED,
     remark: channel.remark ?? '',
@@ -153,6 +170,9 @@ function toPayload(values: FormValues): Partial<Channel> {
     anthropic_base_url: values.anthropic_base_url.replace(/\/+$/, ''),
     base_url: values.base_url.replace(/\/+$/, '') || null,
     models: values.models.join(','),
+    metered: values.metered,
+    // 关掉计费时不动已填的单价，再打开还在
+    ...(values.metered && { prices: toPriceTable(values.prices, values.models) }),
     test_model: values.test_model || null,
     // 需求不含渠道自动禁用
     auto_ban: 0,
@@ -231,7 +251,10 @@ export function ChannelMutateDrawer({
     try {
       const payload = toPayload(values)
       const result = currentRow
-        ? await updateChannel(currentRow.id, payload)
+        ? await updateChannel(currentRow.id, {
+            ...payload,
+            ...(values.metered && values.backfill_cost && { backfill_cost: true }),
+          })
         : await createChannel({ mode: 'single', channel: payload })
       if (!result.success) {
         handleServerError(result, t('Failed to save channel'))
@@ -242,6 +265,8 @@ export function ChannelMutateDrawer({
           ? t('Channel updated successfully')
           : t('Channel created successfully')
       )
+      const filled = (result as { data?: { backfilled?: number } }).data?.backfilled
+      if (filled) toast.success(t('Calculated the cost of {{count}} past requests', { count: filled }))
       await queryClient.invalidateQueries({ queryKey: channelsQueryKeys.all })
       onOpenChange(false)
     } catch (error) {
@@ -481,6 +506,62 @@ export function ChannelMutateDrawer({
                   </FormItem>
                 )}
               />
+            </SideDrawerSection>
+
+            <SideDrawerSection>
+              <SideDrawerSectionHeader
+                title={t('Billing')}
+                description={t('Leave off for subscription plans; their requests count no spend.')}
+                icon={<Coins className='size-4' />}
+                iconTone='warning'
+              />
+              <FormField
+                control={form.control}
+                name='metered'
+                render={({ field }) => (
+                  <FormItem className={sideDrawerSwitchItemClassName()}>
+                    <FormLabel className='text-sm'>{t('Track spend for this provider')}</FormLabel>
+                    <FormControl>
+                      <Switch checked={field.value} onCheckedChange={field.onChange} />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+              {form.watch('metered') && (
+                <>
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'Prices are in yuan per million tokens. A request is charged at the tier its input length falls into. Changing a price does not affect past requests.'
+                    )}
+                  </p>
+                  <FormField
+                    control={form.control}
+                    name='prices'
+                    render={({ field }) => (
+                      <FormItem>
+                        <ModelPrices models={models} value={field.value} onChange={field.onChange} />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {isUpdate && (
+                    <FormField
+                      control={form.control}
+                      name='backfill_cost'
+                      render={({ field }) => (
+                        <FormItem className='flex items-start gap-2 space-y-0'>
+                          <FormControl>
+                            <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />
+                          </FormControl>
+                          <FormLabel className='text-xs font-normal'>
+                            {t('Also calculate past requests of this provider that have no cost yet')}
+                          </FormLabel>
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </>
+              )}
             </SideDrawerSection>
 
             <SideDrawerSection>

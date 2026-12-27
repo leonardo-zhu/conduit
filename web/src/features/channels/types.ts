@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
+import type { PriceTable } from './lib/prices'
+
 // ============================================================================
 // Channel Schema & Types
 // ============================================================================
@@ -45,6 +47,9 @@ export const channelSchema = z.object({
   responses_mode: z.enum(['native', 'convert', 'none']).optional(),
   // Conduit: Anthropic 兼容地址，空表示不提供 /v1/messages
   anthropic_base_url: z.string().optional(),
+  // Conduit: 是否按 prices 给请求算钱，默认不计费；单价是元 / 百万 token
+  metered: z.boolean().optional(),
+  prices: z.custom<PriceTable>().optional(),
   status: z.number(), // 1: enabled, 0: manual disabled, 2: auto disabled
   name: z.string(),
   // Conduit: 服务商标识，直接调用时写成“标识/模型名”
