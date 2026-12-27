@@ -102,6 +102,7 @@ export const fmt = {
   status: ((v) => (Number(v) === 1 ? '启用' : '停用')) as Formatter,
   quota: ((v) => (Number(v) === 0 ? '不限' : Number(v).toLocaleString('en-US'))) as Formatter,
   quotaPeriod: ((v) => (v === 'month' ? '每月重置' : '不重置')) as Formatter,
+  metered: ((v) => (Number(v) === 1 ? '计费' : '不计费')) as Formatter,
   responsesMode: ((v) => ({ native: '原生', convert: '网关转换', none: '不提供' })[String(v)] ?? str(v)) as Formatter,
 }
 

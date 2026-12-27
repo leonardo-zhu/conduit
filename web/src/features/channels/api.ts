@@ -191,8 +191,8 @@ export async function createChannel(
  */
 export async function updateChannel(
   id: number,
-  data: Partial<Channel>
-): Promise<{ success: boolean; message?: string; data?: Channel }> {
+  data: Partial<Channel> & { backfill_cost?: boolean }
+): Promise<{ success: boolean; message?: string; data?: Channel & { backfilled?: number } }> {
   const res = await api.put(
     '/api/channel/',
     { id, ...data },

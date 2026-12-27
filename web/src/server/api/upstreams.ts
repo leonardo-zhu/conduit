@@ -15,6 +15,7 @@ import {
   parseJsonArray,
   transaction,
 } from '../db'
+import { costOf, describeTiers, parsePriceTable, readPriceTable } from '../pricing'
 import { fail, ok, pageParams, type ApiRequest } from '../router'
 import { route } from './registry'
 
@@ -42,6 +43,10 @@ export interface UpstreamRow {
   responses_mode: ResponsesMode
   /** Anthropic 兼容地址，空表示不提供 /v1/messages；按 ANTHROPIC_BASE_URL 的写法填，网关拼上 /v1/messages */
   anthropic_base_url: string
+  /** 1 计费，请求按 prices 算钱；0 不计费（默认，如订阅套餐） */
+  metered: number
+  /** 单价表 JSON，见 pricing.ts */
+  prices: string
 }
 
 export type ResponsesMode = 'native' | 'convert' | 'none'
@@ -94,6 +99,8 @@ function toChannel(row: UpstreamRow, used = 0) {
     models: parseJsonArray(row.models).join(','),
     responses_mode: row.responses_mode,
     anthropic_base_url: row.anthropic_base_url,
+    metered: row.metered === 1,
+    prices: parsePriceTable(row.prices),
     model_mapping: '',
     test_model: row.test_model || null,
     group: 'default',
@@ -149,6 +156,8 @@ interface ChannelInput {
   remark?: unknown
   responses_mode?: unknown
   anthropic_base_url?: unknown
+  metered?: unknown
+  prices?: unknown
 }
 
 function readUpstreamInput(body: unknown, partial: boolean) {
@@ -203,6 +212,12 @@ function readUpstreamInput(body: unknown, partial: boolean) {
     if (!RESPONSES_MODES.has(mode as ResponsesMode)) return { error: 'Responses API 只能是 native、convert 或 none' }
     fields.responses_mode = mode as string
   }
+  if (input.metered !== undefined) fields.metered = input.metered ? 1 : 0
+  if (input.prices !== undefined) {
+    const result = readPriceTable(input.prices)
+    if ('error' in result) return { error: result.error }
+    fields.prices = JSON.stringify(result.prices)
+  }
   return { fields }
 }
 
@@ -212,6 +227,7 @@ const UPSTREAM_FIELDS: Record<string, FieldSpec> = {
   base_url: { label: 'OpenAI 兼容地址' },
   responses_mode: { label: 'Responses API', format: fmt.responsesMode },
   anthropic_base_url: { label: 'Anthropic 兼容地址' },
+  metered: { label: '计费', format: fmt.metered },
   test_model: { label: '测试模型' },
   status: { label: '状态', format: fmt.status },
   remark: { label: '备注' },
@@ -221,6 +237,14 @@ const UPSTREAM_FIELDS: Record<string, FieldSpec> = {
 function upstreamChanges(before: UpstreamRow | undefined, fields: Record<string, string | number>): FieldChange[] {
   const changes = diffFields(before as unknown as Record<string, unknown> | undefined, fields, UPSTREAM_FIELDS)
   if ('models' in fields) changes.push(...diffList('模型列表', parseList(before?.models), parseList(fields.models)))
+  if ('prices' in fields) {
+    const old = parsePriceTable(before?.prices ?? '{}')
+    const next = parsePriceTable(String(fields.prices))
+    for (const model of new Set([...Object.keys(old), ...Object.keys(next)])) {
+      const [from, to] = [describeTiers(old[model]), describeTiers(next[model])]
+      if (from !== to) changes.push({ label: `单价 ${model}`, from: from || '未填', to: to || '未填' })
+    }
+  }
   if (fields.key_enc) {
     changes.push({ label: '密钥', from: before ? `…${before.key_last4}` : undefined, to: `…${fields.key_last4}` })
   }
@@ -253,6 +277,42 @@ function updateUpstream(id: number, fields: Record<string, string | number>) {
   db()
     .prepare(`UPDATE upstreams SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`)
     .run(...entries.map(([, v]) => v), id)
+}
+
+/**
+ * 用当前单价补算这个服务商还没算过金额的记录（填单价之前的请求），返回补了多少条。
+ * 只在用户勾选时做；算过的不动，调价不会改旧账
+ */
+function backfillCost(upstream: UpstreamRow): number {
+  if (!upstream.metered) return 0
+  const prices = parsePriceTable(upstream.prices)
+  const rows = db()
+    .prepare(
+      `SELECT id, upstream_model, input_tokens, output_tokens, cached_tokens FROM usage_logs
+       WHERE upstream_id = ? AND cost IS NULL AND input_tokens + output_tokens > 0`
+    )
+    .all(upstream.id) as {
+    id: number
+    upstream_model: string
+    input_tokens: number
+    output_tokens: number
+    cached_tokens: number | null
+  }[]
+  const update = db().prepare('UPDATE usage_logs SET cost = ? WHERE id = ?')
+  return transaction(() => {
+    let filled = 0
+    for (const row of rows) {
+      const cost = costOf(prices[row.upstream_model], {
+        input: row.input_tokens,
+        output: row.output_tokens,
+        cached: row.cached_tokens,
+      })
+      if (cost === null) continue
+      update.run(cost, row.id)
+      filled += 1
+    }
+    return filled
+  })
 }
 
 function deleteUpstreams(ids: number[]): { deleted: number } | { error: string } {
@@ -318,14 +378,18 @@ route('PUT', '/api/channel', ({ body }) => {
     throw e
   }
   const updated = getUpstream(id)!
+  const filled = (body as { backfill_cost?: unknown }).backfill_cost === true ? backfillCost(updated) : 0
   recordChange({
     subjectType: 'upstream',
     subjectId: id,
     subjectName: updated.name,
     action: 'update',
-    changes: upstreamChanges(before, fields),
+    changes: [
+      ...upstreamChanges(before, fields),
+      ...(filled ? [{ label: '补算金额', to: `${filled} 条旧记录` }] : []),
+    ],
   })
-  return ok(toChannel(updated))
+  return ok({ ...toChannel(updated), backfilled: filled })
 })
 
 route('POST', '/api/channel/:id/status', ({ params, body }) => {

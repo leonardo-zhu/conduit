@@ -6,6 +6,7 @@
  * 记完再做异常检测（alerts.ts），有问题记事件。
  */
 import { db, nowSeconds, transaction } from '../db'
+import { costOf, parsePriceTable } from '../pricing'
 import { checkAfterRequest } from './alerts'
 import type { GatewayAuth, RouteTarget } from './context'
 
@@ -36,14 +37,22 @@ export interface UsageEntry {
 export function recordUsage(input: UsageEntry) {
   const entry = { ...input, error: input.error.slice(0, ERROR_TEXT_LIMIT) }
   const charge = entry.inputTokens + entry.outputTokens
+  const { upstream, upstreamModel } = entry.target
+  const cost = upstream.metered
+    ? costOf(parsePriceTable(upstream.prices)[upstreamModel], {
+        input: entry.inputTokens,
+        output: entry.outputTokens,
+        cached: entry.cachedTokens ?? null,
+      })
+    : null
   const now = nowSeconds()
   transaction(() => {
     db()
       .prepare(
         `INSERT INTO usage_logs (request_id, app_id, app_slug, token_id, token_name, alias, upstream_id, upstream_name,
            upstream_model, input_tokens, output_tokens, is_stream, status_code, error, first_token_ms, duration_ms,
-           estimated, ip, created_at, cached_tokens)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           estimated, ip, created_at, cached_tokens, cost)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         entry.requestId,
@@ -65,7 +74,8 @@ export function recordUsage(input: UsageEntry) {
         entry.estimated ? 1 : 0,
         entry.ip,
         now,
-        entry.cachedTokens ?? null
+        entry.cachedTokens ?? null,
+        cost
       )
     db()
       .prepare('UPDATE tokens SET used = used + ?, last_used_at = ? WHERE id = ?')

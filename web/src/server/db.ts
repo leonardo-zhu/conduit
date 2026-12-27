@@ -155,6 +155,11 @@ const MIGRATIONS = [
   CREATE INDEX config_changes_subject ON config_changes(subject_type, subject_id, at);`,
   // 输入里命中服务商缓存的 token 数（已包含在 input_tokens 里）。NULL 表示不知道：服务商没返回，或加这一列之前的记录
   `ALTER TABLE usage_logs ADD COLUMN cached_tokens INTEGER;`,
+  // 按量付费：metered 打开的服务商按 prices（JSON：模型名 → 各档单价，见 pricing.ts）给每个请求算钱。
+  // 默认不计费，订阅套餐不用管。cost 是元，NULL 表示没算过（不计费，或当时没有单价）
+  `ALTER TABLE upstreams ADD COLUMN metered INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE upstreams ADD COLUMN prices TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE usage_logs ADD COLUMN cost REAL;`,
 ]
 
 function open(): DatabaseSync {
