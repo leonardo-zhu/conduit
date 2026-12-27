@@ -155,4 +155,18 @@ await call('PUT', '/api/channel', {
   backfill_cost: true,
 })
 
+// Ark 是套餐：优惠价两个月，之后原价，最近一次扣费在 3 天前
+const day = (monthsAgo) => {
+  const d = new Date((now - 3 * DAY) * 1000)
+  const target = new Date(d.getFullYear(), d.getMonth() - monthsAgo, Math.min(d.getDate(), 28))
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`
+}
+await call('PUT', '/api/channel', {
+  id: ark.id,
+  subscriptions: [
+    { start: day(2), end: day(0), cycle: 'month', amount: 9.9 },
+    { start: day(0), end: null, cycle: 'month', amount: 40 },
+  ],
+})
+
 console.log('已写入示例数据：2 个应用、3 个上游、4 个别名、6 个令牌、420 条用量记录')
