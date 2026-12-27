@@ -255,6 +255,42 @@ const costStat = await call('GET', '/api/log/stat?username=smoke-app')
 check('日志和日志统计带金额', near(JSON.parse(costLog.other).cost) && near(costStat.data?.cost), { costLog, costStat })
 
 // ---------------------------------------------------------------------------
+console.log('\n订阅费用')
+
+const fee = (patch) => call('PUT', '/api/channel', { id: upstreamId, subscriptions: [{ start: '2026-01-31', end: null, cycle: 'month', amount: 40, ...patch }] })
+check('到期日早于开始被拒', !(await fee({ end: '2026-01-01' })).success)
+check('不存在的日期被拒', !(await fee({ start: '2026-02-30' })).success)
+check('不认识的周期被拒', !(await fee({ cycle: 'week' })).success)
+const spendBefore = (await call('GET', '/api/data/spend')).data
+await call('PUT', '/api/channel', {
+  id: upstreamId,
+  subscriptions: [
+    { start: '2026-03-31', end: null, cycle: 'quarter', amount: 100 },
+    { start: '2026-01-31', end: '2026-03-31', cycle: 'month', amount: 9.9 },
+    { start: '2099-01-01', end: null, cycle: 'year', amount: 999 },
+  ],
+})
+const epoch = (date) => new Date(`${date}T00:00:00`).getTime() / 1000
+const chargesIn = async (from, to, extra = '') =>
+  (await call('GET', `/api/data/subscriptions?start_timestamp=${epoch(from)}&end_timestamp=${epoch(to)}&channel=${upstreamId}${extra}`)).data
+const charges = await chargesIn('2026-01-01', '2026-07-01')
+// 1 月 31 日、2 月底各 9.9（3 月 31 日到期不再扣），之后 3 月底、6 月底各 100
+check(
+  '按周期扣费，月底对齐，到期当天不扣',
+  JSON.stringify(charges?.map((c) => [c.created_at, c.cost])) ===
+    JSON.stringify([['2026-01-31', 9.9], ['2026-02-28', 9.9], ['2026-03-31', 100], ['2026-06-30', 100]].map(([d, c]) => [epoch(d), c])),
+  charges
+)
+check('按应用筛选时不算订阅费', (await chargesIn('2026-01-01', '2026-07-01', '&username=smoke-app'))?.length === 0)
+const spendAfter = (await call('GET', '/api/data/spend')).data
+const all = (await chargesIn('2026-01-01', '2100-01-01')).reduce((sum, c) => sum + c.cost, 0)
+check(
+  '概览累计含订阅费，将来的不算',
+  all < 999 && Math.abs(spendAfter.total.subscription - spendBefore.total.subscription - all) < 1e-9 && spendAfter.trend.length === 30,
+  { spendBefore, spendAfter, all }
+)
+
+// ---------------------------------------------------------------------------
 console.log('\n清理')
 
 const delApp = await call('DELETE', `/api/user/${appId}`)

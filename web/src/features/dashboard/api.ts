@@ -21,6 +21,8 @@ import { api } from '@/lib/api'
 import type {
   FlowQuotaDataItem,
   QuotaDataItem,
+  SpendSummary,
+  SubscriptionCharge,
   UptimeGroupResult,
 } from './types'
 
@@ -48,6 +50,28 @@ export async function getUserQuotaDates(
   const res = await api.get<{ success: boolean; data: QuotaDataItem[] }>(
     endpoint,
     { params }
+  )
+  return res.data
+}
+
+// Conduit: 时间范围内的订阅扣费
+export async function getSubscriptionCharges(params: {
+  start_timestamp: number
+  end_timestamp: number
+  username?: string
+  channel?: string
+}) {
+  const res = await api.get<{ success: boolean; data: SubscriptionCharge[] }>(
+    '/api/data/subscriptions',
+    { params }
+  )
+  return res.data
+}
+
+// Conduit: 概览的花费
+export async function getSpendSummary() {
+  const res = await api.get<{ success: boolean; data: SpendSummary }>(
+    '/api/data/spend'
   )
   return res.data
 }

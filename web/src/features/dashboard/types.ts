@@ -41,6 +41,22 @@ export interface QuotaDataItem {
   quota?: number
 }
 
+/** Conduit: 一次订阅扣费 */
+export interface SubscriptionCharge {
+  upstream_id: number
+  upstream_name: string
+  created_at: number
+  cost: number
+}
+
+/** Conduit: 概览的花费（元） */
+export interface SpendSummary {
+  month: { metered: number; subscription: number }
+  total: { metered: number; subscription: number }
+  /** 最近 30 天每天的金额 */
+  trend: number[]
+}
+
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string

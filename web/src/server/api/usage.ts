@@ -6,6 +6,7 @@
  */
 import { db } from '../db'
 import { ok, pageParams } from '../router'
+import { listCharges } from '../subscriptions'
 import { route } from './registry'
 
 interface UsageRow {
@@ -189,6 +190,46 @@ function byModelHour(query: URLSearchParams) {
 
 route('GET', '/api/data', ({ query }) => byModelHour(query))
 route('GET', '/api/data/self', ({ query }) => byModelHour(query))
+
+// 时间范围内的订阅扣费。订阅费分不到具体应用，按应用筛选时不算
+route('GET', '/api/data/subscriptions', ({ query }) => {
+  if (query.get('username')) return ok([])
+  return ok(
+    listCharges(
+      Number(query.get('start_timestamp') ?? 0),
+      Number(query.get('end_timestamp') ?? Number.MAX_SAFE_INTEGER),
+      Number(query.get('channel')) || undefined
+    )
+  )
+})
+
+// 概览的花费：本月、累计和最近 30 天每天的金额，按量付费和订阅费合计
+const TREND_DAYS = 30
+
+route('GET', '/api/data/spend', () => {
+  const now = new Date()
+  const dayStart = (daysAgo: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime() / 1000
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000
+  const charges = listCharges(0, Number.MAX_SAFE_INTEGER)
+  const metered = db().prepare(
+    'SELECT COALESCE(SUM(cost), 0) AS cost FROM usage_logs WHERE created_at >= ? AND created_at < ?'
+  )
+  const between = (from: number, to: number) => ({
+    metered: (metered.get(from, to) as { cost: number }).cost,
+    subscription: charges.reduce((sum, c) => (c.created_at >= from && c.created_at < to ? sum + c.cost : sum), 0),
+  })
+  const end = Number.MAX_SAFE_INTEGER
+  return ok({
+    month: between(monthStart, end),
+    total: between(0, end),
+    trend: Array.from({ length: TREND_DAYS }, (_, i) => {
+      const daysAgo = TREND_DAYS - 1 - i
+      const day = between(dayStart(daysAgo), dayStart(daysAgo - 1))
+      return day.metered + day.subscription
+    }),
+  })
+})
 
 route('GET', '/api/data/users', ({ query }) => {
   const { where, args } = rangeFilter(query)

@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getUserQuotaDates } from '@/features/dashboard/api'
+import { getSubscriptionCharges, getUserQuotaDates } from '@/features/dashboard/api'
 import { useModelStatCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
 import {
   buildQueryParams,
@@ -32,6 +32,7 @@ import {
 import type {
   QuotaDataItem,
   DashboardFilters,
+  SubscriptionCharge,
 } from '@/features/dashboard/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCost } from '@/lib/cost'
@@ -42,7 +43,11 @@ import { useAuthStore } from '@/stores/auth-store'
 
 interface LogStatCardsProps {
   filters?: DashboardFilters
-  onDataUpdate?: (data: QuotaDataItem[], loading: boolean) => void
+  onDataUpdate?: (
+    data: QuotaDataItem[],
+    loading: boolean,
+    charges: SubscriptionCharge[]
+  ) => void
 }
 
 const MAX_INLINE_STAT_CHARS = 7
@@ -68,6 +73,7 @@ export function LogStatCards(props: LogStatCardsProps) {
   const [stats, setStats] = useState<ReturnType<
     typeof calculateDashboardStats
   > | null>(null)
+  const [subscriptionCost, setSubscriptionCost] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
 
@@ -81,7 +87,7 @@ export function LogStatCards(props: LogStatCardsProps) {
     setLoading(true)
 
     setError(false)
-    onDataUpdate?.([], true)
+    onDataUpdate?.([], true, [])
 
     const timeRange = computeTimeRange(
       getDefaultDays(filters?.time_granularity),
@@ -91,18 +97,24 @@ export function LogStatCards(props: LogStatCardsProps) {
     const timeDiff = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
     setTimeRangeMinutes(timeDiff)
 
-    void getUserQuotaDates(buildQueryParams(timeRange, filters), isAdmin)
-      .then((res) => {
+    const query = buildQueryParams(timeRange, filters)
+    void Promise.all([
+      getUserQuotaDates(query, isAdmin),
+      getSubscriptionCharges(query),
+    ])
+      .then(([res, chargesRes]) => {
         if (abortController.signal.aborted) return
         const data = res?.data || []
         setStats(calculateDashboardStats(data))
-        onDataUpdate?.(data, false)
+        const charges = chargesRes?.data || []
+        setSubscriptionCost(charges.reduce((sum, c) => sum + c.cost, 0))
+        onDataUpdate?.(data, false, charges)
       })
       .catch(() => {
         if (abortController.signal.aborted) return
         setStats(null)
         setError(true)
-        onDataUpdate?.([], false)
+        onDataUpdate?.([], false, [])
       })
       .finally(() => {
         if (!abortController.signal.aborted) {
@@ -121,7 +133,8 @@ export function LogStatCards(props: LogStatCardsProps) {
     tpm: stats?.totalTokens ?? 0,
     cacheRead: stats?.totalCacheReadTokens ?? 0,
     cacheInput: stats?.totalCacheInputTokens ?? 0,
-    cost: stats?.totalCost ?? 0,
+    cost: (stats?.totalCost ?? 0) + subscriptionCost,
+    subscriptionCost,
     unpriced: stats?.totalUnpriced ?? 0,
     cacheCreation: stats?.totalCacheCreationTokens ?? 0,
   }

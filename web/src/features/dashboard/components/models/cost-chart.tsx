@@ -1,5 +1,5 @@
 /**
- * Conduit 新增：每个时段花了多少钱，只含打开了计费的服务商。
+ * Conduit 新增：每个时段花了多少钱：按量付费按模型分，订阅费算在扣费当天。
  */
 import { VChart } from '@visactor/react-vchart'
 import { Coins } from 'lucide-react'
@@ -9,12 +9,13 @@ import { useTranslation } from 'react-i18next'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { useTheme } from '@/context/theme-provider'
 import { buildCostChartSpec } from '@/features/dashboard/lib'
-import type { QuotaDataItem } from '@/features/dashboard/types'
+import type { QuotaDataItem, SubscriptionCharge } from '@/features/dashboard/types'
 import type { TimeGranularity } from '@/lib/time'
 import { VCHART_OPTION } from '@/lib/vchart'
 
 interface CostChartProps {
   data: QuotaDataItem[]
+  charges: SubscriptionCharge[]
   loading?: boolean
   timeGranularity: TimeGranularity
 }
@@ -38,8 +39,8 @@ export function CostChart(props: CostChartProps) {
   }, [isDark, resolvedTheme])
 
   const chart = useMemo(
-    () => buildCostChartSpec(props.loading ? [] : props.data, props.timeGranularity, t),
-    [props.data, props.loading, props.timeGranularity, t]
+    () => buildCostChartSpec(props.loading ? [] : props.data, props.loading ? [] : props.charges, props.timeGranularity, t),
+    [props.data, props.charges, props.loading, props.timeGranularity, t]
   )
 
   return (
@@ -49,7 +50,7 @@ export function CostChart(props: CostChartProps) {
           <Coins />
         </IconBadge>
         <div className='text-sm font-semibold'>{t('Spend')}</div>
-        <span className='text-muted-foreground text-xs'>{t('Only providers with billing turned on')}</span>
+        <span className='text-muted-foreground text-xs'>{t('Subscription fees count on the day they are charged')}</span>
       </div>
       <div className='h-[300px] p-1.5 sm:h-96 sm:p-2'>
         {!props.loading && chart.isEmpty && (
@@ -59,7 +60,7 @@ export function CostChart(props: CostChartProps) {
         )}
         {!props.loading && !chart.isEmpty && readyTheme === resolvedTheme && (
           <VChart
-            key={`${resolvedTheme}-${props.timeGranularity}-${props.data.length}`}
+            key={`${resolvedTheme}-${props.timeGranularity}-${props.data.length}-${props.charges.length}`}
             spec={{ ...chart.spec, theme: isDark ? 'dark' : 'light' }}
             option={VCHART_OPTION}
           />

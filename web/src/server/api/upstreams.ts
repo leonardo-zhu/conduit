@@ -17,6 +17,7 @@ import {
 } from '../db'
 import { costOf, describeTiers, parsePriceTable, readPriceTable } from '../pricing'
 import { fail, ok, pageParams, type ApiRequest } from '../router'
+import { describeSubscriptions, parseSubscriptions, readSubscriptions } from '../subscriptions'
 import { route } from './registry'
 
 export interface UpstreamRow {
@@ -47,6 +48,8 @@ export interface UpstreamRow {
   metered: number
   /** 单价表 JSON，见 pricing.ts */
   prices: string
+  /** 订阅费用 JSON，见 subscriptions.ts；和按量计费互不影响 */
+  subscriptions: string
 }
 
 export type ResponsesMode = 'native' | 'convert' | 'none'
@@ -101,6 +104,7 @@ function toChannel(row: UpstreamRow, used = 0) {
     anthropic_base_url: row.anthropic_base_url,
     metered: row.metered === 1,
     prices: parsePriceTable(row.prices),
+    subscriptions: parseSubscriptions(row.subscriptions),
     model_mapping: '',
     test_model: row.test_model || null,
     group: 'default',
@@ -158,6 +162,7 @@ interface ChannelInput {
   anthropic_base_url?: unknown
   metered?: unknown
   prices?: unknown
+  subscriptions?: unknown
 }
 
 function readUpstreamInput(body: unknown, partial: boolean) {
@@ -218,6 +223,11 @@ function readUpstreamInput(body: unknown, partial: boolean) {
     if ('error' in result) return { error: result.error }
     fields.prices = JSON.stringify(result.prices)
   }
+  if (input.subscriptions !== undefined) {
+    const result = readSubscriptions(input.subscriptions)
+    if ('error' in result) return { error: result.error }
+    fields.subscriptions = JSON.stringify(result.subscriptions)
+  }
   return { fields }
 }
 
@@ -244,6 +254,11 @@ function upstreamChanges(before: UpstreamRow | undefined, fields: Record<string,
       const [from, to] = [describeTiers(old[model]), describeTiers(next[model])]
       if (from !== to) changes.push({ label: `单价 ${model}`, from: from || '未填', to: to || '未填' })
     }
+  }
+  if ('subscriptions' in fields) {
+    const from = describeSubscriptions(parseSubscriptions(before?.subscriptions ?? '[]'))
+    const to = describeSubscriptions(parseSubscriptions(String(fields.subscriptions)))
+    if (from !== to) changes.push({ label: '订阅费用', from: from || '无', to: to || '无' })
   }
   if (fields.key_enc) {
     changes.push({ label: '密钥', from: before ? `…${before.key_last4}` : undefined, to: `…${fields.key_last4}` })
@@ -431,7 +446,8 @@ route('POST', '/api/channel/batch', ({ body }) => {
 route('POST', '/api/channel/copy/:id', ({ params, query }) => {
   const row = getUpstream(Number(params.id))
   if (!row) return fail('服务商不存在')
-  const { id: _id, created_at: _c, test_time: _t, response_time: _r, ...rest } = row
+  // 订阅费用不复制，免得同一笔钱算两次
+  const { id: _id, created_at: _c, test_time: _t, response_time: _r, subscriptions: _s, ...rest } = row
   let slug = `${row.slug}-copy`
   for (let n = 2; getUpstreamBySlug(slug); n++) slug = `${row.slug}-copy${n}`
   const name = `${row.name}${query.get('suffix') ?? '_复制'}`

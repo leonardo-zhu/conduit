@@ -22,11 +22,12 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { StaggerContainer, StaggerItem } from '@/components/page-transition'
-import { getUserQuotaDates } from '@/features/dashboard/api'
+import { getSpendSummary, getUserQuotaDates } from '@/features/dashboard/api'
 import { useSummaryCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
 import type { QuotaDataItem } from '@/features/dashboard/types'
 import { useStatus } from '@/hooks/use-status'
 import { getCurrencyLabel, isCurrencyDisplayEnabled } from '@/lib/currency'
+import { formatCost } from '@/lib/cost'
 import { formatNumber, formatQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { computeTimeRange } from '@/lib/time'
@@ -166,6 +167,15 @@ export function SummaryCards() {
     staleTime: 60 * 1000,
   })
 
+  const spendQuery = useQuery({
+    queryKey: ['dashboard', 'overview', 'spend'],
+    queryFn: async () => requireServerSuccess(await getSpendSummary()),
+    staleTime: 60 * 1000,
+  })
+  const spend = spendQuery.data?.data
+  const spendDisplay = (part?: { metered: number; subscription: number }) =>
+    part ? formatCost(part.metered + part.subscription) : '--'
+
   const summaryValues = useMemo(() => {
     return {
       usedDisplay: formatQuota(usedQuota),
@@ -235,10 +245,12 @@ export function SummaryCards() {
   const items = useSummaryCardsConfig({
     ...summaryValues,
     todayUsageDisplay,
+    monthSpendDisplay: spendDisplay(spend?.month),
+    totalSpendDisplay: spendDisplay(spend?.total),
     currencyEnabled,
     currencyLabel,
   }).map((config, index) => {
-    const tones = ['accent-1', 'accent-2', 'accent-3'] as const
+    const tones = ['accent-1', 'accent-2', 'accent-3', 'accent-1'] as const
 
     return {
       key: config.key,
@@ -248,9 +260,11 @@ export function SummaryCards() {
       icon: config.icon,
       tone: tones[index] ?? 'accent-3',
       sparkline:
-        config.key === 'todayUsage'
-          ? sparklineData.usage
-          : getSummarySparkline(config.key, sparklineData),
+        config.key === 'spend'
+          ? spend?.trend
+          : config.key === 'todayUsage'
+            ? sparklineData.usage
+            : getSummarySparkline(config.key, sparklineData),
       sparklineVariant: 'line' as const,
     }
   })
@@ -269,7 +283,7 @@ export function SummaryCards() {
               </p>
             </div>
           </div>
-          <StaggerContainer className='grid grid-cols-3 gap-1.5 sm:gap-3'>
+          <StaggerContainer className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-4'>
             {items.map((it) => (
               <StaggerItem
                 key={it.key}

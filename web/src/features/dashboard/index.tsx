@@ -55,6 +55,7 @@ import type {
   DashboardChartPreferences,
   DashboardFilters,
   QuotaDataItem,
+  SubscriptionCharge,
   UserChartsFilters,
 } from './types'
 
@@ -179,6 +180,7 @@ export function Dashboard() {
     DASHBOARD_DEFAULT_SECTION) as DashboardSectionId
 
   const [modelData, setModelData] = useState<QuotaDataItem[]>([])
+  const [charges, setCharges] = useState<SubscriptionCharge[]>([])
   const [dataLoading, setDataLoading] = useState(false)
   const [chartPreferences, setChartPreferences] =
     useState<DashboardChartPreferences>(() => getSavedChartPreferences())
@@ -206,8 +208,13 @@ export function Dashboard() {
   }, [chartPreferences])
 
   const handleDataUpdate = useCallback(
-    (data: QuotaDataItem[], loading: boolean) => {
+    (
+      data: QuotaDataItem[],
+      loading: boolean,
+      nextCharges: SubscriptionCharge[]
+    ) => {
       setModelData(data)
+      setCharges(nextCharges)
       setDataLoading(loading)
     },
     []
@@ -353,6 +360,7 @@ export function Dashboard() {
                 <Suspense fallback={<ModelChartsFallback />}>
                   <LazyCostChart
                     data={modelData}
+                    charges={charges}
                     loading={dataLoading}
                     timeGranularity={
                       modelFilters.time_granularity || DEFAULT_TIME_GRANULARITY
