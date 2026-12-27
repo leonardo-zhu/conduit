@@ -128,6 +128,7 @@
 - 记账：以上游返回的 usage 为准；拿不到时按字符数估算（约 2 字符 / token）并标“估算”。上游报错不扣额度。调用方中途断开：立即中止上游，按已收到的输出估算，状态码记 499。
 - 缓存命中（`usage_logs.cached_tokens`，2026-12-26 加）：输入里命中服务商缓存的部分，已包含在输入里，不影响额度。NULL 表示服务商没返回或是加列之前的记录，和“命中 0”不同。OpenClaw 的历史记录用 `backfill-cached-tokens.mjs` 从它的会话记录补，步骤见 [setup.md](setup.md)；Vita 的历史没有数据来源，补不了。
 - 看板的缓存统计：“模型调用分析”页有缓存命中 Token、缓存命中率两张卡片，和按时段的缓存图（Token 数 / 各模型命中率）。命中率 = 命中 token ÷ 输入 token，分母只算 `cached_tokens` 不为 NULL 的请求；按应用、按服务商看用页面上的筛选（分流页也生效）。
+- 花费（2026-12-27 加）：服务商上有“计费”开关（`upstreams.metered`），默认关，订阅套餐不用管。打开后按模型填单价（`upstreams.prices`，元 / 百万 token），可以按输入长度分档，整个请求按落到的那一档算；缓存输入单价不填就按输入价。请求结束时算好写进 `usage_logs.cost`，以后调价不改旧账。`cost` 为 NULL 表示没算过（不计费或没有单价），和 0 元不同。编辑服务商时可以勾选“补算”，只补 `cost` 为 NULL 的旧记录。看板有花费卡片和按时段的花费图，日志有单次金额，导出的 CSV 也改成真实金额。计价代码在 `server/pricing.ts`。金额是按填的单价算的，以服务商账单为准；不含 Anthropic 缓存写入的加价。没做：按金额限额、同步服务商价格。
 - 超时：等响应头 2 分钟；非流式总时长 5 分钟；流式 5 分钟没有任何数据算超时（流里发 `error` 事件后结束）。
 - 错误格式：`{ error: { type, code, message } }`。type：`authentication_error`（401，原因只进日志）、`invalid_request_error`（400）、`insufficient_quota`（429）、`upstream_unavailable`（503）、`upstream_error`（502，不透出上游细节）、`upstream_timeout`（504）。
 - `X-Request-Id`：调用方给了就沿用（否则生成），写进用量记录并在响应头返回。不支持 `previous_response_id`（400）。
@@ -168,7 +169,7 @@
 ### 阶段 4–5
 
 - 切换 Vita 到 Conduit，并对账（见上“下次先做”）。
-- Vita 设计文档里分发前才需要的：设备注册（App Attest）、RPM / TPM 限流、价格表和预算金额、备用上游链和熔断、内容日志开关。对照表见 Vita `docs/architecture/llm-gateway-project.md` 的“实现现状”。
+- Vita 设计文档里分发前才需要的：设备注册（App Attest）、RPM / TPM 限流、预算金额（价格表已有，见上“花费”）、备用上游链和熔断、内容日志开关。对照表见 Vita `docs/architecture/llm-gateway-project.md` 的“实现现状”。
 
 ## 本地开发
 
