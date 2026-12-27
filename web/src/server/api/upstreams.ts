@@ -15,7 +15,18 @@ import {
   parseJsonArray,
   transaction,
 } from '../db'
-import { costOf, describeTiers, parsePriceTable, readPriceTable } from '../pricing'
+import {
+  costOf,
+  describeTiers,
+  parseFreeQuotas,
+  parsePriceTable,
+  readPriceTable,
+  readTokenMap,
+  reapplyFreeQuota,
+  remainingQuota,
+  withQuotaTokens,
+  type FreeQuotas,
+} from '../pricing'
 import { fail, ok, pageParams, type ApiRequest } from '../router'
 import { describeSubscriptions, parseSubscriptions, readSubscriptions } from '../subscriptions'
 import { route } from './registry'
@@ -50,6 +61,8 @@ export interface UpstreamRow {
   prices: string
   /** 订阅费用 JSON，见 subscriptions.ts；和按量计费互不影响 */
   subscriptions: string
+  /** 各模型的免费额度 JSON，见 pricing.ts */
+  free_quotas: string
 }
 
 export type ResponsesMode = 'native' | 'convert' | 'none'
@@ -105,6 +118,12 @@ function toChannel(row: UpstreamRow, used = 0) {
     metered: row.metered === 1,
     prices: parsePriceTable(row.prices),
     subscriptions: parseSubscriptions(row.subscriptions),
+    free_quotas: Object.fromEntries(
+      Object.entries(parseFreeQuotas(row.free_quotas)).map(([model, quota]) => [
+        model,
+        { tokens: quota.tokens, remaining: remainingQuota(row.id, model, quota) },
+      ])
+    ),
     model_mapping: '',
     test_model: row.test_model || null,
     group: 'default',
@@ -163,9 +182,14 @@ interface ChannelInput {
   metered?: unknown
   prices?: unknown
   subscriptions?: unknown
+  /** 模型名 → 免费 token 数 */
+  free_quotas?: unknown
+  /** 模型名 → 服务商控制台上现在的余量 */
+  quota_calibrations?: unknown
 }
 
-function readUpstreamInput(body: unknown, partial: boolean) {
+function readUpstreamInput(body: unknown, before?: UpstreamRow) {
+  const partial = before !== undefined
   const input = (body ?? {}) as ChannelInput
   const fields: Record<string, string | number> = {}
   const has = (k: keyof ChannelInput) => !partial || input[k] !== undefined
@@ -223,6 +247,26 @@ function readUpstreamInput(body: unknown, partial: boolean) {
     if ('error' in result) return { error: result.error }
     fields.prices = JSON.stringify(result.prices)
   }
+  if (input.free_quotas !== undefined || input.quota_calibrations !== undefined) {
+    let quotas = parseFreeQuotas(before?.free_quotas ?? '{}')
+    if (input.free_quotas !== undefined) {
+      const result = readTokenMap(input.free_quotas, '免费额度')
+      if ('error' in result) return { error: result.error }
+      quotas = withQuotaTokens(quotas, result.map)
+    }
+    if (input.quota_calibrations !== undefined) {
+      const result = readTokenMap(input.quota_calibrations, '校准余量')
+      if ('error' in result) return { error: result.error }
+      if (!before) return { error: '保存服务商之后才能校准余量' }
+      for (const [model, remaining] of Object.entries(result.map)) {
+        const quota = quotas[model] ?? { tokens: 0, calibrations: [] }
+        // 和算出来的一样就不用记
+        if (remaining === remainingQuota(before.id, model, quota)) continue
+        quotas[model] = { ...quota, calibrations: [...quota.calibrations, { at: nowSeconds(), remaining }] }
+      }
+    }
+    fields.free_quotas = JSON.stringify(quotas)
+  }
   if (input.subscriptions !== undefined) {
     const result = readSubscriptions(input.subscriptions)
     if ('error' in result) return { error: result.error }
@@ -243,6 +287,13 @@ const UPSTREAM_FIELDS: Record<string, FieldSpec> = {
   remark: { label: '备注' },
 }
 
+/** 额度变了的模型；只校准不算，校准不影响旧账 */
+function changedQuotas(old: FreeQuotas, next: FreeQuotas): string[] {
+  return [...new Set([...Object.keys(old), ...Object.keys(next)])].filter(
+    (m) => (old[m]?.tokens ?? 0) !== (next[m]?.tokens ?? 0)
+  )
+}
+
 /** 对比表单和改前的服务商；密钥只记后 4 位，模型列表只记增减 */
 function upstreamChanges(before: UpstreamRow | undefined, fields: Record<string, string | number>): FieldChange[] {
   const changes = diffFields(before as unknown as Record<string, unknown> | undefined, fields, UPSTREAM_FIELDS)
@@ -253,6 +304,22 @@ function upstreamChanges(before: UpstreamRow | undefined, fields: Record<string,
     for (const model of new Set([...Object.keys(old), ...Object.keys(next)])) {
       const [from, to] = [describeTiers(old[model]), describeTiers(next[model])]
       if (from !== to) changes.push({ label: `单价 ${model}`, from: from || '未填', to: to || '未填' })
+    }
+  }
+  if ('free_quotas' in fields) {
+    const show = (tokens?: number) => (tokens ? `${tokens.toLocaleString('en-US')} token` : '无')
+    const next = parseFreeQuotas(String(fields.free_quotas))
+    const old = parseFreeQuotas(before?.free_quotas ?? '{}')
+    for (const model of changedQuotas(old, next)) {
+      changes.push({ label: `免费额度 ${model}`, from: show(old[model]?.tokens), to: show(next[model]?.tokens) })
+    }
+    for (const [model, quota] of Object.entries(next)) {
+      if (!before || quota.calibrations.length === (old[model]?.calibrations.length ?? 0)) continue
+      changes.push({
+        label: `校准余量 ${model}`,
+        from: `${remainingQuota(before.id, model, old[model]).toLocaleString('en-US')} token`,
+        to: `${quota.calibrations.at(-1)!.remaining.toLocaleString('en-US')} token`,
+      })
     }
   }
   if ('subscriptions' in fields) {
@@ -313,9 +380,11 @@ function backfillCost(upstream: UpstreamRow): number {
     output_tokens: number
     cached_tokens: number | null
   }[]
-  const update = db().prepare('UPDATE usage_logs SET cost = ? WHERE id = ?')
+  const update = db().prepare('UPDATE usage_logs SET cost = ?, list_cost = ? WHERE id = ?')
+  const quotas = parseFreeQuotas(upstream.free_quotas)
   return transaction(() => {
     let filled = 0
+    const models = new Set<string>()
     for (const row of rows) {
       const cost = costOf(prices[row.upstream_model], {
         input: row.input_tokens,
@@ -323,9 +392,11 @@ function backfillCost(upstream: UpstreamRow): number {
         cached: row.cached_tokens,
       })
       if (cost === null) continue
-      update.run(cost, row.id)
+      update.run(cost, cost, row.id)
+      models.add(row.upstream_model)
       filled += 1
     }
+    for (const model of models) if (quotas[model]) reapplyFreeQuota(upstream.id, model, quotas[model])
     return filled
   })
 }
@@ -361,7 +432,7 @@ route('GET', '/api/channel/:id', ({ params }) => {
 route('POST', '/api/channel', ({ body }) => {
   // NewAPI 前端提交 { mode: 'single', channel: {...} }
   const input = (body as { channel?: unknown })?.channel ?? body
-  const { fields, error } = readUpstreamInput(input, false)
+  const { fields, error } = readUpstreamInput(input)
   if (error || !fields) return fail(error ?? '参数错误')
   try {
     const id = insertUpstream(fields)
@@ -384,7 +455,7 @@ route('PUT', '/api/channel', ({ body }) => {
   const id = Number((body as { id?: unknown })?.id)
   const before = getUpstream(id)
   if (!before) return fail('服务商不存在')
-  const { fields, error } = readUpstreamInput(body, true)
+  const { fields, error } = readUpstreamInput(body, before)
   if (error || !fields) return fail(error ?? '参数错误')
   try {
     updateUpstream(id, fields)
@@ -393,6 +464,10 @@ route('PUT', '/api/channel', ({ body }) => {
     throw e
   }
   const updated = getUpstream(id)!
+  // 免费额度变了，旧记录的实付金额跟着重算（标价金额不变）
+  const quotas = parseFreeQuotas(updated.free_quotas)
+  const changed = changedQuotas(parseFreeQuotas(before.free_quotas), quotas)
+  if (changed.length) transaction(() => changed.forEach((model) => reapplyFreeQuota(id, model, quotas[model])))
   const filled = (body as { backfill_cost?: unknown }).backfill_cost === true ? backfillCost(updated) : 0
   recordChange({
     subjectType: 'upstream',
@@ -446,8 +521,8 @@ route('POST', '/api/channel/batch', ({ body }) => {
 route('POST', '/api/channel/copy/:id', ({ params, query }) => {
   const row = getUpstream(Number(params.id))
   if (!row) return fail('服务商不存在')
-  // 订阅费用不复制，免得同一笔钱算两次
-  const { id: _id, created_at: _c, test_time: _t, response_time: _r, subscriptions: _s, ...rest } = row
+  // 订阅费用和免费额度不复制，免得同一笔算两次
+  const { id: _id, created_at: _c, test_time: _t, response_time: _r, subscriptions: _s, free_quotas: _f, ...rest } = row
   let slug = `${row.slug}-copy`
   for (let n = 2; getUpstreamBySlug(slug); n++) slug = `${row.slug}-copy${n}`
   const name = `${row.name}${query.get('suffix') ?? '_复制'}`

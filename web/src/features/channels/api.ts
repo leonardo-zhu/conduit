@@ -29,6 +29,7 @@ import type {
   Channel,
   ChannelBalanceResponse,
   ChannelOpsResponse,
+  ChannelPayload,
   ChannelTestResponse,
   CopyChannelParams,
   CopyChannelResponse,
@@ -191,7 +192,7 @@ export async function createChannel(
  */
 export async function updateChannel(
   id: number,
-  data: Partial<Channel> & { backfill_cost?: boolean }
+  data: ChannelPayload
 ): Promise<{ success: boolean; message?: string; data?: Channel & { backfilled?: number } }> {
   const res = await api.put(
     '/api/channel/',

@@ -51,6 +51,8 @@ export const channelSchema = z.object({
   // Conduit: 是否按 prices 给请求算钱，默认不计费；单价是元 / 百万 token
   metered: z.boolean().optional(),
   prices: z.custom<PriceTable>().optional(),
+  // Conduit: 各模型的一次性免费额度（token）和算出来的余量，先抵扣再计费
+  free_quotas: z.custom<Record<string, { tokens: number; remaining: number }>>().optional(),
   // Conduit: 订阅费用，和按量计费互不影响
   subscriptions: z.custom<Subscription[]>().optional(),
   status: z.number(), // 1: enabled, 0: manual disabled, 2: auto disabled
@@ -89,6 +91,14 @@ export const channelSchema = z.object({
 })
 
 export type Channel = z.infer<typeof channelSchema>
+
+/** Conduit: 新建和编辑提交的字段。免费额度只提交 token 数，余量由服务端算 */
+export type ChannelPayload = Omit<Partial<Channel>, 'free_quotas'> & {
+  free_quotas?: Record<string, number>
+  /** 模型名 → 控制台上的余量 */
+  quota_calibrations?: Record<string, number>
+  backfill_cost?: boolean
+}
 
 // ============================================================================
 // Channel Settings Types
@@ -405,5 +415,5 @@ export interface AddChannelRequest {
   mode: 'single' | 'batch' | 'multi_to_single'
   multi_key_mode?: 'random' | 'polling'
   batch_add_set_key_prefix_2_name?: boolean
-  channel: Partial<Channel>
+  channel: ChannelPayload
 }

@@ -7,12 +7,18 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-import { EMPTY_TIER, type PriceForm, type TierForm } from '../../lib/prices'
+import { EMPTY_TIER, type FreeQuotaForm, type PriceForm, type TierForm } from '../../lib/prices'
 
 interface ModelPricesProps {
   models: string[]
   value: PriceForm
   onChange: (value: PriceForm) => void
+  freeQuotas: FreeQuotaForm
+  onFreeQuotasChange: (value: FreeQuotaForm) => void
+  /** 已保存的额度和现在的余量，有额度的模型才能校准 */
+  savedQuotas: Record<string, { remaining: number }>
+  calibrations: Record<string, string>
+  onCalibrationsChange: (value: Record<string, string>) => void
 }
 
 const GRID = 'grid grid-cols-[repeat(4,minmax(0,1fr))_1.75rem] items-center gap-1.5'
@@ -72,16 +78,49 @@ export function ModelPrices(props: ModelPricesProps) {
                 )}
               </div>
             ))}
-            <Button
-              type='button'
-              variant='ghost'
-              size='sm'
-              className='text-muted-foreground h-7 px-2 text-xs'
-              onClick={() => update([...tiers, EMPTY_TIER])}
-            >
-              <Plus className='size-3.5' />
-              {t('Add tier by input length')}
-            </Button>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <Button
+                type='button'
+                variant='ghost'
+                size='sm'
+                className='text-muted-foreground h-7 px-2 text-xs'
+                onClick={() => update([...tiers, EMPTY_TIER])}
+              >
+                <Plus className='size-3.5' />
+                {t('Add tier by input length')}
+              </Button>
+              <label className='text-muted-foreground flex items-center gap-1.5 text-xs'>
+                {t('Free quota (10K tokens)')}
+                <Input
+                  inputMode='decimal'
+                  aria-label={`${model} ${t('Free quota (10K tokens)')}`}
+                  placeholder={t('None')}
+                  className='text-foreground h-8 w-20 px-2 text-xs'
+                  value={props.freeQuotas[model] ?? ''}
+                  onChange={(e) => props.onFreeQuotasChange({ ...props.freeQuotas, [model]: e.target.value })}
+                />
+              </label>
+            </div>
+            {props.savedQuotas[model] && (
+              <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs'>
+                <span>
+                  {t('{{tokens}} free tokens left by our count', {
+                    tokens: props.savedQuotas[model].remaining.toLocaleString('en-US'),
+                  })}
+                </span>
+                <label className='flex items-center gap-1.5'>
+                  {t('Correct to')}
+                  <Input
+                    inputMode='numeric'
+                    aria-label={`${model} ${t('Correct to')}`}
+                    placeholder={t("Provider's number")}
+                    className='text-foreground h-8 w-32 px-2 text-xs'
+                    value={props.calibrations[model] ?? ''}
+                    onChange={(e) => props.onCalibrationsChange({ ...props.calibrations, [model]: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
           </div>
         )
       })}

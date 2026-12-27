@@ -187,6 +187,8 @@ export interface LogOtherData {
   cache_tokens?: number
   /** Conduit: 这次请求的金额（元），没算过时没有 */
   cost?: number
+  /** Conduit: 免费额度抵掉的金额（元） */
+  free_cost?: number
   image_cache_tokens?: number
   billing_tokens?: Record<string, number>
   cache_creation_tokens?: number

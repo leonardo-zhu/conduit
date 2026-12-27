@@ -76,3 +76,44 @@ export function toPriceTable(form: PriceForm, models: string[]): PriceTable {
   }
   return table
 }
+
+/** 免费额度在表单里的单位是万 token，空表示没有 */
+export type FreeQuotaForm = Record<string, string>
+const QUOTA_UNIT = 10_000
+
+export function toFreeQuotaForm(quotas: Record<string, { tokens: number }> | undefined): FreeQuotaForm {
+  return Object.fromEntries(
+    Object.entries(quotas ?? {}).map(([model, { tokens }]) => [model, tokens ? String(tokens / QUOTA_UNIT) : ''])
+  )
+}
+
+export function findFreeQuotaError(form: FreeQuotaForm): string | null {
+  return Object.keys(form).find((model) => form[model].trim() && !isPrice(form[model])) ?? null
+}
+
+/** 从模型列表里删掉的模型也保留额度：去掉会让它的旧记录变回全额计费 */
+export function toFreeQuotas(form: FreeQuotaForm): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(form)
+      .filter(([, value]) => value.trim())
+      .map(([model, value]) => [model, Math.round(Number(value) * QUOTA_UNIT)])
+  )
+}
+
+/** 模型名 → token 数 */
+export type TokenMap = Record<string, number>
+
+/** 校准余量填的是控制台上的数，可以带千分位逗号 */
+const plainNumber = (value: string) => value.replaceAll(/[,，\s]/g, '')
+
+export function findCalibrationError(form: Record<string, string>): string | null {
+  return Object.keys(form).find((model) => form[model].trim() && !/^\d+$/.test(plainNumber(form[model]))) ?? null
+}
+
+export function toCalibrations(form: Record<string, string>): TokenMap {
+  return Object.fromEntries(
+    Object.entries(form)
+      .filter(([, value]) => value.trim())
+      .map(([model, value]) => [model, Number(plainNumber(value))])
+  )
+}
