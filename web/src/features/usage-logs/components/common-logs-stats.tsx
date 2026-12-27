@@ -21,6 +21,7 @@ import { getRouteApi } from '@/lib/router'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatCost } from '@/lib/cost'
 import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -92,6 +93,11 @@ export function CommonLogsStats() {
         label={t('Usage')}
         value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
         accent='bg-sky-500/70'
+      />
+      <StatBadge
+        label={t('Spend')}
+        value={sensitiveVisible ? formatCost(stats?.cost || 0) : '••••'}
+        accent='bg-amber-500/70'
       />
       <StatBadge
         label={t('RPM')}

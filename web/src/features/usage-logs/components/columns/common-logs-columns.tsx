@@ -35,6 +35,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
+import { formatCost } from '@/lib/cost'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 import { summarizeProviderError } from '@/lib/provider-error'
 import { cn } from '@/lib/utils'
@@ -563,6 +564,23 @@ export function useCommonLogsColumns(
             </div>
           )
         },
+      },
+      // Conduit: 花费，列 id 沿用 NewAPI 的 quota（手机卡片按这个 id 取）
+      {
+        id: 'quota',
+        accessorFn: (log) => parseLogOther(log.other)?.cost,
+        header: t('Spend'),
+        cell: ({ row }) => {
+          const log = row.original
+          if (!isDisplayableLogType(log.type)) return null
+          const cost = parseLogOther(log.other)?.cost
+          return cost === undefined ? (
+            <span className='text-muted-foreground text-xs'>-</span>
+          ) : (
+            <span className='font-mono text-xs tabular-nums'>{formatCost(cost)}</span>
+          )
+        },
+        meta: { label: t('Spend') },
       },
       {
         accessorKey: 'use_time',
