@@ -58,6 +58,7 @@ import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { formatCost } from '@/lib/cost'
 import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 import { describeProviderError } from '@/lib/provider-error'
@@ -235,6 +236,10 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
       label: t('Image Tokens'),
       value: other.image_output.toLocaleString(),
     })
+  }
+
+  if (other.cost !== undefined) {
+    rows.push({ label: t('Spend'), value: formatCost(other.cost) })
   }
 
   return (

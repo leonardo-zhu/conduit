@@ -185,6 +185,8 @@ export interface LogOtherData {
   text_input?: number
   text_output?: number
   cache_tokens?: number
+  /** Conduit: 这次请求的金额（元），没算过时没有 */
+  cost?: number
   image_cache_tokens?: number
   billing_tokens?: Record<string, number>
   cache_creation_tokens?: number
@@ -283,6 +285,8 @@ export interface LogOtherData {
  */
 export interface LogStatistics {
   quota: number
+  /** Conduit: 花费（元） */
+  cost?: number
   rpm: number
   tpm: number
 }
